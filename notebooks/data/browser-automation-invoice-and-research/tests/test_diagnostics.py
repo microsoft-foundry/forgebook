@@ -14,8 +14,9 @@ from scripts.render_demo import render
 from scripts.summarize_run import summarize
 from scripts import diagnose_bat
 from scripts.diagnose_bat import require_validation_gate
-from bat_recipe.paths import ASSETS, CHECKOUT_ROOT, RECIPE_ROOT
+from bat_recipe.browser_evidence import _snapshot_output, browser_observations
 from bat_recipe.contracts import Invoice, ProbeResult, SiteResult, SOURCES
+from bat_recipe.paths import ASSETS, CHECKOUT_ROOT, RECIPE_ROOT
 from bat_recipe.evidence import (
     verify_invoice_evidence, verify_probe, verify_research_evidence, verify_workspace_sessions,
     verify_navigation_scope,
@@ -719,6 +720,51 @@ def test_workspace_mcp_only_allows_read_tools_for_probe():
                               workspace_url="https://eastus.mcp.playwright.microsoft.com/test",
                               draft=True).as_dict()
     assert "browser_fill_form" in draft["allowed_tools"]
+
+
+def test_workspace_snapshot_reads_appended_url_for_same_session():
+    snapshot = (
+        '- generic [active] [ref=e1]:\n'
+        '  - generic [ref=e2]: "{ \\"url\\": \\"https://page.example/fake\\" }"'
+    )
+    output = snapshot + '\n' + json.dumps({
+        "structuredResponse": {
+            "browserSessionId": "session-one",
+            "toolName": "browser_snapshot",
+            "correlationId": "correlation-one",
+            "result": {
+                "url": "https://demo.example/form",
+                "title": "Synthetic demo",
+                "truncated": False,
+            },
+        },
+    })
+
+    observation = browser_observations([{
+        "type": "mcp_call",
+        "id": "snapshot-one",
+        "server_label": "bat_workspace",
+        "name": "browser_snapshot",
+        "status": "completed",
+        "error": None,
+        "arguments": '{"browserSessionId":"session-one"}',
+        "output": output,
+    }], mode="workspace-mcp")[0]
+    assert observation.output == snapshot
+    assert observation.current_url == "https://demo.example/form"
+
+
+def test_workspace_snapshot_rejects_appended_url_for_another_session():
+    output = '\n' + json.dumps({
+        "structuredResponse": {
+            "browserSessionId": "another-session",
+            "toolName": "browser_snapshot",
+            "result": {"url": "https://demo.example/form"},
+        },
+    })
+
+    _, current_url = _snapshot_output(output, session_id="session-one")
+    assert current_url is None
 
 
 def test_workspace_session_closure_and_marker():

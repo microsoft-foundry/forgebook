@@ -40,13 +40,14 @@ routes after a failure:
 | Mode | Foundry integration | Evidence behavior |
 |---|---|---|
 | `native-ga` | GA Browser Automation Tool with a `PlaywrightWorkspace` connection | The current verifier cannot establish snapshot-level URL provenance from this route; results remain unverified. |
-| `workspace-mcp` | Playwright Workspaces remote MCP preview with a `RemoteTool` connection and project managed identity | The verifier requires `browser_snapshot` tool output with structured `current_url` metadata, scoped navigation, and the same closed session. |
+| `workspace-mcp` | Playwright Workspaces remote MCP preview with a `RemoteTool` connection and project managed identity | The verifier requires the browser-observed URL from structured snapshot metadata (`structuredContent.current_url` or the appended `structuredResponse.result.url` for the same session), scoped navigation, and the same closed session. |
 | `toolbox-mcp` | Project toolbox MCP with its own configured endpoint and connection | The current verifier cannot establish snapshot-level URL provenance from this route; results remain unverified. |
 
 The remote MCP service is a preview and is not recommended for production. The
 GA Browser Automation Tool and the separate remote MCP preview are distinct
-integrations and connection categories. The required snapshot URL metadata has
-not been confirmed in a fresh live response; missing metadata fails verification.
+integrations and connection categories. Missing structured snapshot URL
+metadata, or metadata that does not match the same browser session, fails
+verification.
 
 ## Optional authorized cloud setup
 
@@ -112,15 +113,16 @@ for existing evidence tests; they are not an alternate recommended live path.
 
 Review `happy-draft.json` together with `happy-draft-verification.json`.
 Successful execution requires a supported `browser_snapshot` response with
-structured observed `current_url` matching the exact form URL, a fresh marker,
+structured observed URL metadata matching the exact form URL, a fresh marker,
 all nine values, zero submission attempts, and same-task session closure.
 Research needs source-scoped observed snapshots, direct quotes/dates or an
 evidence-backed limitation, session closure, and faithful synthesis.
 
 Dated findings include `date_evidence_quote`: a copied publication/update
 statement in the same browser snapshot as the exact browser-observed direct-page
-URL and content quote. The `current_url` must come from structured browser-tool
-metadata, not a navigation argument, agent claim, or text found on the page.
+URL and content quote. The URL must come from structured browser-tool metadata (`structuredContent.current_url`
+or `structuredResponse.result.url` correlated to the same browser session), not a
+navigation argument, agent claim, or text found on the page.
 The verifier compares its date with `published_or_updated`. It accepts labeled
 Published, Updated, or Released statements using ISO `YYYY-MM-DD` or an English
 month name with day and four-digit year, such as `Updated: September 15, 2026`.
