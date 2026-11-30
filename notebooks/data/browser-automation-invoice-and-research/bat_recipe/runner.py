@@ -69,7 +69,7 @@ def scrub(value, sensitive_values=()):
             r"""browser[-_]?session[-_]?id|session[-_]?id|demo[-_]?marker|"""
             r"""private[-_]?marker|live[-_]?view(?:[-_]?url)?)["']?\s*[:=]\s*)"""
             r"""(?:"[^"]*"|'[^']*'|[^\s,;]+)""",
-            r"\1[REDACTED]", value,
+            lambda match: _redact_sensitive_value(match), value,
         )
         value = re.sub(
             r"(?i)https?://\S*(?:liveview|live-view)\S*",
@@ -89,6 +89,14 @@ def scrub(value, sensitive_values=()):
         ):
             value = value.replace(secret, "[REDACTED]")
     return value
+
+
+def _redact_sensitive_value(match):
+    prefix = match.group(1)
+    value = match.group(0)[len(prefix):]
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        return f"{prefix}{value[0]}[REDACTED]{value[0]}"
+    return f"{prefix}[REDACTED]"
 
 
 def bounded_exception_text(value: str, limit: int, sensitive_values=()) -> str:

@@ -753,6 +753,20 @@ def test_workspace_snapshot_reads_appended_url_for_same_session():
     assert observation.output == snapshot
     assert observation.current_url == "https://demo.example/form"
 
+    scrubbed = scrub([{
+        "type": "mcp_call",
+        "id": "snapshot-one",
+        "server_label": "bat_workspace",
+        "name": "browser_snapshot",
+        "status": "completed",
+        "error": None,
+        "arguments": '{"browserSessionId":"session-one"}',
+        "output": output,
+    }])
+    scrubbed_observation = browser_observations(scrubbed, mode="workspace-mcp")[0]
+    assert scrubbed_observation.session_id == "[REDACTED]"
+    assert scrubbed_observation.current_url == "https://demo.example/form"
+
 
 def test_workspace_snapshot_rejects_appended_url_for_another_session():
     output = '\n' + json.dumps({
