@@ -162,6 +162,35 @@ def test_strict_model_output_schemas():
         strict_schema(Draft)
 
 
+@pytest.mark.parametrize("model", [Invoice, Report])
+def test_strict_schema_omits_keywords_azure_structured_outputs_reject(model):
+    rejected = {"pattern", "format", "minLength", "maxLength", "minimum", "maxItems"}
+
+    def keywords(node):
+        if isinstance(node, dict):
+            found = set(node) & rejected
+            for key, value in node.items():
+                children = value.values() if key in {"properties", "$defs"} else [value]
+                for child in children:
+                    found |= keywords(child)
+            return found
+        if isinstance(node, list):
+            return set().union(*(keywords(item) for item in node))
+        return set()
+
+    schema = strict_schema(model)
+    assert keywords(model.model_json_schema())
+    assert not keywords(schema)
+    assert "(?" not in json.dumps(schema)
+    assert set(schema["properties"]) == set(model.model_fields)
+
+
+def test_pydantic_still_enforces_constraints_dropped_from_schema(values):
+    values["currency"] = "usd"
+    with pytest.raises(ValidationError):
+        Invoice.model_validate(values)
+
+
 def test_missing_browser_invocation_rejected():
     with pytest.raises(RuntimeError, match="not invoked"):
         verify_browser_outputs([])

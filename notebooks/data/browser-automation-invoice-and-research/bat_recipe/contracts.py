@@ -163,19 +163,34 @@ def verify_site(result: SiteResult, source: str, since: date) -> None:
             raise ValueError("Unverified date requires an explicit limitation")
 
 
+# Azure OpenAI structured outputs reject these keywords (and regex lookarounds
+# such as Pydantic's Decimal pattern). Pydantic still enforces them on parse.
+UNSUPPORTED_SCHEMA_KEYWORDS = frozenset({
+    "pattern", "format", "minLength", "maxLength", "minimum", "maximum",
+    "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minItems", "maxItems",
+    "uniqueItems", "minProperties", "maxProperties", "patternProperties",
+})
+
+
 def strict_schema(model: type[Contract]) -> dict:
     schema = model.model_json_schema()
     # OpenAI strict output requires every object property to be required.
     def visit(node):
         if isinstance(node, dict):
+            for keyword in UNSUPPORTED_SCHEMA_KEYWORDS & node.keys():
+                del node[keyword]
             if node.get("type") == "object":
                 if "properties" in node:
                     node["required"] = list(node["properties"])
                     node["additionalProperties"] = False
                 elif node.get("additionalProperties") is not False:
                     raise ValueError("Dynamic mappings cannot be strict model output schemas")
-            for value in node.values():
-                visit(value)
+            for key, value in node.items():
+                if key in {"properties", "$defs"}:
+                    for child in value.values():
+                        visit(child)
+                else:
+                    visit(value)
         elif isinstance(node, list):
             for value in node:
                 visit(value)
