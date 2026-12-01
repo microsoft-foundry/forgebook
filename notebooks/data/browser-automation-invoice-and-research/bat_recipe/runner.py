@@ -72,6 +72,10 @@ def scrub(value, sensitive_values=()):
             lambda match: _redact_sensitive_value(match), value,
         )
         value = re.sub(
+            r"(?i)https?://live\.playwright\.microsoft\.com/[^\s\"'<>]*",
+            "[REDACTED_LIVE_VIEW_URL]", value,
+        )
+        value = re.sub(
             r"(?i)https?://\S*(?:liveview|live-view)\S*",
             "[REDACTED_LIVE_VIEW_URL]", value,
         )
@@ -118,6 +122,31 @@ def response_value(value, key: str):
     if isinstance(value, Mapping):
         return value.get(key)
     return getattr(value, key, None)
+
+
+def final_message_text(response) -> str:
+    output = response_value(response, "output")
+    if isinstance(output, (list, tuple)) and output:
+        for item in reversed(output):
+            if (response_value(item, "type") != "message"
+                    or response_value(item, "role") != "assistant"):
+                continue
+            content = response_value(item, "content")
+            if not isinstance(content, (list, tuple)):
+                continue
+            text = "".join(
+                part_text
+                for part in content
+                if response_value(part, "type") == "output_text"
+                and isinstance((part_text := response_value(part, "text")), str)
+            )
+            if text.strip():
+                return text
+        raise ValueError("Completed response has no final assistant text message")
+    text = response_value(response, "output_text")
+    if isinstance(text, str) and text.strip():
+        return text
+    raise ValueError("Completed response has no assistant output text")
 
 
 def browser_sensitive_values(evidence: list[dict]) -> set[str]:
@@ -383,7 +412,7 @@ class Runner:
                 status="completed", response_id=response.id,
                 browser_calls=invocation_count,
             )
-            result = json.loads(response.output_text)
+            result = json.loads(final_message_text(response))
             self.write(case, result)
             record["local_processing_status"] = "completed"
             return result, calls

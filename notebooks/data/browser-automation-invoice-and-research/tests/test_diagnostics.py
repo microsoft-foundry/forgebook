@@ -78,6 +78,32 @@ def test_probe_claims_without_real_readback_rejected(page, marker, evidence):
                      "https://demo.example/form", "expected")
 
 
+@pytest.mark.parametrize("stream", [True, False])
+def test_request_parses_only_the_final_assistant_message(tmp_path, monkeypatch, stream):
+    runner = fake_runner(tmp_path, monkeypatch, output="unused", stream=stream)
+    view_message = "Live View: https://live.playwright.microsoft.com/#lv=private"
+    final_json = '{"status":"final answer"}'
+    runner.response.output.extend([
+        Item({
+            "id": "view-message", "type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": view_message}],
+        }),
+        Item({
+            "id": "final-message", "type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": final_json}],
+        }),
+    ])
+    runner.response.output_text = f"{view_message}\n{final_json}"
+
+    result, _ = runner.request(
+        "final-message", browser=False, stream_response=stream, input="return JSON",
+    )
+
+    assert result == {"status": "final answer"}
+    response_items = (tmp_path / "final-message-response-items.json").read_text()
+    assert "private" not in response_items
+
+
 def test_actual_marker_readback():
     verify_probe(ProbeResult(page_url="https://demo.example/form", marker="expected"),
                  workspace_evidence(snapshots=[
@@ -119,7 +145,8 @@ def test_marker_is_rendered_without_modifying_source(tmp_path):
 class Item:
     def __init__(self, data):
         self.data = data
-        self.type = data["type"]
+        for key, value in data.items():
+            setattr(self, key, value)
 
     def model_dump(self, **kwargs):
         return self.data
@@ -135,9 +162,13 @@ def fake_runner(tmp_path, monkeypatch, *, output, stream):
     runner.log_lock = threading.Lock()
     response = SimpleNamespace(
         id="response-one", status="completed", usage=None,
-        output=[Item(item) for item in tool_items(output)],
+        output=[Item(item) for item in tool_items(output)] + [Item({
+            "id": "default-message", "type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": '{"marker":"actual"}'}],
+        })],
         output_text='{"marker":"actual"}',
     )
+    runner.response = response
     parsed = (nullcontext([SimpleNamespace(type="response.completed", response=response)])
               if stream else response)
     raw = SimpleNamespace(headers={"x-request-id": "correlation", "Authorization": "secret"},
@@ -322,6 +353,33 @@ def test_research_claim_requires_actual_quote_and_url():
         (SOURCES[0], "Source index"),
         (SOURCES[0] + "example", "Quoted page text"),
     ]), source=SOURCES[0])
+
+
+def test_research_quote_matches_wrapped_or_explicitly_elided_snapshot_text(dated_research):
+    finding = dated_research.findings[0]
+    finding.evidence_quote = "Quoted...page text"
+    finding.published_or_updated = "date_not_verified"
+    finding.date_evidence_quote = None
+    dated_research.limitations = ["Publication date not verified."]
+
+    verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+        (dated_research.url, "Research index"),
+        (finding.url, "Quoted\npage text"),
+    ]), source=SOURCES[0])
+
+
+def test_research_quote_rejects_unobserved_elision(dated_research):
+    finding = dated_research.findings[0]
+    finding.evidence_quote = "Quoted...invented...page text"
+    finding.published_or_updated = "date_not_verified"
+    finding.date_evidence_quote = None
+    dated_research.limitations = ["Publication date not verified."]
+
+    with pytest.raises(ValueError, match="direct-page snapshot"):
+        verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+            (dated_research.url, "Research index"),
+            (finding.url, "Quoted page text"),
+        ]), source=SOURCES[0])
 
 
 @pytest.fixture
@@ -806,6 +864,15 @@ def test_nested_json_credentials_are_redacted():
                                           "liveViewUrl": "https://view/?access_token=opaque"})})
     assert "opaque" not in result["output"]
     assert "[REDACTED]" in result["output"]
+
+
+def test_live_playwright_view_url_is_redacted():
+    view_url = "https://live.playwright.microsoft.com/#lv=private-view-token"
+    result = scrub({"message": f"Live View: {view_url}", "url": view_url})
+    serialized = json.dumps(result)
+    assert view_url not in serialized
+    assert "private-view-token" not in serialized
+    assert "[REDACTED_LIVE_VIEW_URL]" in serialized
 
 
 def test_bounded_exception_text_redacts_private_values_and_headers():

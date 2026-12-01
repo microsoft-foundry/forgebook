@@ -87,14 +87,17 @@ def verify_research_evidence(result: SiteResult, evidence: list[dict],
     for finding in result.findings:
         matching_observations = [
             item for item in observations
-            if item.current_url == finding.url and finding.evidence_quote in item.output
+            if item.current_url == finding.url
+            and _snapshot_contains_quote(finding.evidence_quote, item.output)
         ]
         if not matching_observations:
             raise ValueError("Research finding lacks its direct-page snapshot and quote")
         if finding.published_or_updated == "date_not_verified":
             continue
         quote = finding.date_evidence_quote
-        if not quote or not any(quote in item.output for item in matching_observations):
+        if not quote or not any(
+            _snapshot_contains_quote(quote, item.output) for item in matching_observations
+        ):
             raise ValueError("Research date lacks its excerpt in the same direct-page snapshot")
         published = date.fromisoformat(finding.published_or_updated)
         if published not in publication_dates(quote):
@@ -102,9 +105,26 @@ def verify_research_evidence(result: SiteResult, evidence: list[dict],
     if not result.findings:
         quote = result.limitation_evidence_quote
         if not quote or not any(
-            item.current_url == result.url and quote in item.output for item in observations
+            item.current_url == result.url and _snapshot_contains_quote(quote, item.output)
+            for item in observations
         ):
             raise ValueError("Empty research result lacks an observed limitation quote")
+
+
+def _snapshot_contains_quote(quote: str, snapshot: str) -> bool:
+    normalized_quote = " ".join(quote.split())
+    normalized_snapshot = " ".join(snapshot.split())
+    fragments = re.split(r"\.{3}|…", normalized_quote)
+    if len(fragments) > 1 and any(len(fragment.strip()) < 4 for fragment in fragments):
+        return False
+    position = 0
+    for fragment in fragments:
+        fragment = fragment.strip()
+        found = normalized_snapshot.find(fragment, position)
+        if found < 0:
+            return False
+        position = found + len(fragment)
+    return True
 
 
 def verified_snapshots(evidence: list[dict], source: str, *, exact: bool = False):
