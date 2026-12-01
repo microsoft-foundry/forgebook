@@ -98,6 +98,10 @@ require a research window; the combined notebook sequence checks it before
 starting either stage.
 The validation gate is tied to the current marker, URL, model, connection, and
 browser mode.
+Evidence saved by older versions with all session IDs replaced by `[REDACTED]`
+cannot establish session identity and fails the validation gate. Use a fresh,
+authorized probe and artifact directory when needed; never delete an existing
+request ledger to reset the budget.
 Validation uses six requests: happy PDF extraction, drafting, three source runs,
 and synthesis. It does not rerun the malicious PDF or repeat the historical
 failed native-tool diagnostics. The ledger permits eight total requests and at

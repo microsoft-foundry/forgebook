@@ -822,8 +822,98 @@ def test_workspace_snapshot_reads_appended_url_for_same_session():
         "output": output,
     }])
     scrubbed_observation = browser_observations(scrubbed, mode="workspace-mcp")[0]
-    assert scrubbed_observation.session_id == "[REDACTED]"
+    assert scrubbed_observation.session_id == "[REDACTED_SESSION_1]"
     assert scrubbed_observation.current_url == "https://demo.example/form"
+
+
+@pytest.mark.parametrize("appended", [True, False])
+@pytest.mark.parametrize("matching", [True, False])
+def test_saved_snapshot_preserves_session_identity(tmp_path, appended, matching):
+    evidence = workspace_evidence()
+    snapshot = next(item for item in evidence if item["name"] == "browser_snapshot")
+    response_session = "session-one" if matching else "session-two"
+    wrapper = json.dumps({
+        "structuredResponse": {
+            "browserSessionId": response_session,
+            "toolName": "browser_snapshot",
+            "result": {"url": "https://demo.example/form", "text": "Page marker: expected"},
+        },
+    })
+    snapshot["output"] = "Page marker: expected\n" + wrapper if appended else wrapper
+    result = ProbeResult(page_url="https://demo.example/form", marker="expected")
+
+    runner = Runner.__new__(Runner)
+    runner.artifacts = tmp_path
+    runner.write("evidence", evidence)
+    persisted = (tmp_path / "evidence.json").read_text(encoding="utf-8")
+    assert "session-one" not in persisted
+    assert "session-two" not in persisted
+    saved = json.loads(persisted)
+    assert verify_workspace_sessions(saved) == ["[REDACTED_SESSION_1]"]
+    if matching:
+        verify_probe(result, evidence, "https://demo.example/form", "expected")
+        verify_probe(result, saved, "https://demo.example/form", "expected")
+    else:
+        for item in (evidence, saved):
+            with pytest.raises(ValueError, match="assigned scope"):
+                verify_probe(result, item, "https://demo.example/form", "expected")
+
+
+def test_session_aliases_match_across_dictionary_and_embedded_json():
+    original = {
+        "browserSessionId": "session-one",
+        "arguments": json.dumps({"browserSessionId": "session-one"}),
+        "output": 'snapshot\n{"browserSessionId":"session-two"}',
+    }
+    redacted = scrub(original)
+    assert redacted["browserSessionId"] == "[REDACTED_SESSION_1]"
+    assert json.loads(redacted["arguments"])["browserSessionId"] == redacted["browserSessionId"]
+    assert json.loads(redacted["output"].split("\n", 1)[1])["browserSessionId"] == (
+        "[REDACTED_SESSION_2]"
+    )
+    assert "session-one" not in json.dumps(redacted)
+    assert "session-two" not in json.dumps(redacted)
+
+
+def test_legacy_redacted_sessions_cannot_pass_verification():
+    evidence = json.loads(json.dumps(workspace_evidence()).replace("session-one", "[REDACTED]"))
+    for candidate in (evidence, scrub(evidence)):
+        with pytest.raises(ValueError, match="Legacy redacted session IDs"):
+            verify_workspace_sessions(candidate)
+
+
+def test_empty_session_id_cannot_become_valid_after_scrubbing():
+    evidence = json.loads(json.dumps(workspace_evidence()).replace("session-one", ""))
+    for candidate in (evidence, scrub(evidence)):
+        with pytest.raises(ValueError, match="missing"):
+            verify_workspace_sessions(candidate)
+
+
+def test_snapshot_title_matching_wrapper_key_is_not_mistaken_for_wrapper():
+    output = 'snapshot\n' + json.dumps({
+        "structuredResponse": {
+            "browserSessionId": "session-one",
+            "toolName": "browser_snapshot",
+            "result": {"url": "https://demo.example/form", "title": "structuredResponse"},
+        },
+    })
+    assert _snapshot_output(output, session_id="session-one") == (
+        "snapshot", "https://demo.example/form",
+    )
+
+
+@pytest.mark.parametrize("appended", [True, False])
+@pytest.mark.parametrize("session_id", [None, "", "[REDACTED]"])
+def test_snapshot_metadata_requires_session_identity(appended, session_id):
+    wrapper = json.dumps({
+        "structuredResponse": {
+            "browserSessionId": session_id,
+            "toolName": "browser_snapshot",
+            "result": {"url": "https://demo.example/form"},
+        },
+    })
+    output = "snapshot\n" + wrapper if appended else wrapper
+    assert _snapshot_output(output, session_id=session_id)[1] is None
 
 
 def test_workspace_snapshot_rejects_appended_url_for_another_session():

@@ -176,7 +176,9 @@ def verify_workspace_sessions(evidence: list[dict]) -> list[str]:
                 for value in nested_objects(call["output"])
                 if isinstance(value.get("browserSessionId"), str)
             }
-            if len(ids) != 1 or ids & created:
+            if "[REDACTED]" in ids:
+                raise ValueError("Legacy redacted session IDs cannot establish session identity")
+            if len(ids) != 1 or "" in ids or ids & created:
                 raise ValueError("Created browser session is missing, ambiguous or duplicated")
             created.update(ids)
             open_sessions.update(ids)

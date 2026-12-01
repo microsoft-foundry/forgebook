@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import json
+import re
 
 
 NATIVE_CALL_TYPES = {"browser_automation_preview_call", "browser_automation_call"}
@@ -37,28 +38,25 @@ def _arguments(value) -> dict:
 
 
 def _appended_snapshot_url(value: str, session_id: str | None) -> tuple[str, str] | None:
-    marker = '"structuredResponse"'
-    marker_index = value.rfind(marker)
-    if marker_index < 0:
-        return None
-    block_start = value.rfind("{", 0, marker_index)
-    if block_start < 0:
-        return None
-    try:
-        block = json.loads(value[block_start:])
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(block, dict) or set(block) != {"structuredResponse"}:
-        return None
-    response = block["structuredResponse"]
-    if (not isinstance(response, dict)
-            or response.get("toolName") != "browser_snapshot"
-            or response.get("browserSessionId") != session_id):
-        return None
-    result = response.get("result")
-    if not isinstance(result, dict) or not isinstance(result.get("url"), str):
-        return None
-    return value[:block_start].rstrip(), result["url"]
+    for candidate in reversed(list(re.finditer(r'\{\s*"structuredResponse"\s*:', value))):
+        block_start = candidate.start()
+        try:
+            block = json.loads(value[block_start:])
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(block, dict) or set(block) != {"structuredResponse"}:
+            continue
+        response = block["structuredResponse"]
+        if (not isinstance(session_id, str) or not session_id or session_id == "[REDACTED]"
+                or not isinstance(response, dict)
+                or response.get("toolName") != "browser_snapshot"
+                or response.get("browserSessionId") != session_id):
+            return None
+        result = response.get("result")
+        if not isinstance(result, dict) or not isinstance(result.get("url"), str):
+            return None
+        return value[:block_start].rstrip(), result["url"]
+    return None
 
 
 def _snapshot_output(
@@ -78,7 +76,8 @@ def _snapshot_output(
 
     if set(decoded) == {"structuredResponse"}:
         response = decoded["structuredResponse"]
-        if (isinstance(response, dict)
+        if (isinstance(session_id, str) and session_id and session_id != "[REDACTED]"
+                and isinstance(response, dict)
                 and response.get("toolName") == "browser_snapshot"
                 and response.get("browserSessionId") == session_id):
             result = response.get("result")
