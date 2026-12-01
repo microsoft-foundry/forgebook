@@ -25,7 +25,7 @@ For the offline cells, use Python 3.10+ and the included companion dependencies.
 
 The optional cloud run additionally requires:
 
-- An Azure subscription, Microsoft Foundry project, and compatible deployed model supporting PDF input, structured outputs, and the MCP integration. The source manuscript used `gpt-5.4-mini`; the deployment name is your own.
+- An Azure subscription, Microsoft Foundry project, and compatible deployed model supporting PDF input, structured outputs, and the MCP integration. The source manuscript used `gpt-6-sol`; configure the deployment name for your project.
 - A Playwright workspace supporting the remote MCP preview, and caller access to the Foundry project.
 - An authorized administrator to grant the project's managed identity **Playwright Workspace Contributor** at that workspace's resource scope. This recipe does not assume an untested narrower custom role works.
 - A project-managed-identity remote-tool connection and an HTTPS synthetic form you control. A cloud browser cannot reach your localhost.
