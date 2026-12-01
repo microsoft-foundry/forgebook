@@ -40,38 +40,86 @@ function renderMath(text: string): string {
   return text;
 }
 
-// Trusted video embed domains for iframe allowlisting
-const trustedDomains = [
+const trustedIframeHosts = new Set([
   "youtube.com",
   "www.youtube.com",
   "youtube-nocookie.com",
   "www.youtube-nocookie.com",
   "player.vimeo.com",
-];
+]);
+
+function buildTrustedIframe(match: string): string | null {
+  const template = dom.window.document.createElement("template");
+  template.innerHTML = match;
+  const sourceFrame = template.content.querySelector("iframe");
+  const src = sourceFrame?.getAttribute("src");
+  if (!src) return null;
+
+  let url: URL;
+  try {
+    url = new URL(src);
+  } catch {
+    return null;
+  }
+
+  const isYouTube = [
+    "youtube.com",
+    "www.youtube.com",
+    "youtube-nocookie.com",
+    "www.youtube-nocookie.com",
+  ].includes(url.hostname);
+  const validEmbedPath = isYouTube
+    ? /^\/embed\/[^/]+/.test(url.pathname)
+    : url.hostname === "player.vimeo.com" && /^\/video\/\d+/.test(url.pathname);
+
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    !trustedIframeHosts.has(url.hostname) ||
+    !validEmbedPath
+  ) {
+    return null;
+  }
+
+  const safeFrame = dom.window.document.createElement("iframe");
+  safeFrame.setAttribute("src", url.href);
+  safeFrame.setAttribute("loading", "lazy");
+  safeFrame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+  safeFrame.setAttribute(
+    "allow",
+    "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share",
+  );
+  safeFrame.setAttribute("allowfullscreen", "");
+
+  const title = sourceFrame?.getAttribute("title");
+  if (title) safeFrame.setAttribute("title", title);
+
+  for (const dimension of ["width", "height"] as const) {
+    const value = sourceFrame?.getAttribute(dimension);
+    if (value && /^\d{1,4}$/.test(value)) safeFrame.setAttribute(dimension, value);
+  }
+
+  return safeFrame.outerHTML;
+}
 
 // Pre-process to preserve trusted iframes from markdown content
 function preserveIframes(text: string): { text: string; iframes: Map<string, string> } {
   const iframes = new Map<string, string>();
   let counter = 0;
-  
+
   // Match iframes and replace with placeholders
-  const processed = text.replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, (match) => {
-    // Only preserve if from trusted domain
-    const srcMatch = match.match(/src=["']([^"']+)["']/i);
-    if (srcMatch) {
-      const src = srcMatch[1];
-      const isAllowed = trustedDomains.some((domain) => src.includes(domain));
-      if (isAllowed) {
-        // Use a span with data attribute as placeholder (survives DOMPurify)
-        const placeholder = `<span data-iframe-placeholder="${counter}"></span>`;
-        iframes.set(`data-iframe-placeholder="${counter}"`, match);
-        counter++;
-        return placeholder;
-      }
-    }
-    return ''; // Remove untrusted iframes
+  const processed = text.replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, (match) => {
+    const safeIframe = buildTrustedIframe(match);
+    if (!safeIframe) return "";
+
+    // Use a span with data attribute as placeholder (survives DOMPurify)
+    const placeholder = `<span data-iframe-placeholder="${counter}"></span>`;
+    iframes.set(`data-iframe-placeholder="${counter}"`, safeIframe);
+    counter++;
+    return placeholder;
   });
-  
+
   return { text: processed, iframes };
 }
 

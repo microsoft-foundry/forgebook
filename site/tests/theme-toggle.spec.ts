@@ -1,7 +1,8 @@
 import { test, expect } from "@playwright/test";
+import { sitePath } from "./site-path";
 
-const HOME = "/forgebook/";
-const NOTEBOOK = "/forgebook/notebook/foundry-agent-part-1/";
+const HOME = sitePath("/");
+const NOTEBOOK = sitePath("/notebook/foundry-agent-part-1/");
 
 test.describe("Theme Toggle", () => {
   test("theme toggle button is visible", async ({ page }) => {

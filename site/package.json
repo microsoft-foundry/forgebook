@@ -9,6 +9,7 @@
     "preview": "astro preview",
     "astro": "astro",
     "test": "playwright test",
+    "test:unit": "node --test tests/notebook-renderer.test.mjs",
     "test:a11y": "playwright test tests/accessibility.spec.ts --project=desktop",
     "test:ui": "playwright test --ui",
     "test:headed": "playwright test --headed"
