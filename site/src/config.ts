@@ -6,6 +6,9 @@
 /** GitHub repository URL */
 export const REPO_URL = "https://github.com/microsoft-foundry/forgebook";
 
+/** Canonical public URL for the GitHub Pages site */
+export const CANONICAL_SITE_URL = "https://microsoft-foundry.github.io/forgebook";
+
 /** Base URL path for deployment (from Astro config) */
 export const BASE_URL = import.meta.env.BASE_URL;
 
