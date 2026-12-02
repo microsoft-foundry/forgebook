@@ -63,10 +63,18 @@ from Microsoft AI.</small>
   and Jupyter. Its `data/mai-transcribe-2/` folder contains the app, the
   sample recording, and the dependencies.
 - For file transcription, have a Microsoft Foundry resource for Speech in a
-  [supported region](https://learn.microsoft.com/azure/ai-services/speech-service/regions?tabs=llmspeech),
-  its endpoint, and an API key. For live transcription, deploy
-  MAI-Transcribe-2-Streaming and have its endpoint, API key, and deployment
-  name. Both models can use the same resource when it supports them.
+  a region marked as supported in the **Transcribe with MAI-Transcribe** column
+  of the [Speech service regions table](https://learn.microsoft.com/azure/ai-services/speech-service/regions?tabs=llmspeech).
+  The currently listed resource regions are `centralindia`, `eastus`,
+  `northeurope`, `southeastasia`, `swedencentral`, `westeurope`, `westus`, and
+  `westus2`. For live transcription, deploy MAI-Transcribe-2-Streaming and
+  follow its [availability guide](https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming#availability-and-regions),
+  which lists `centralus`, `eastus2`, `southeastasia`, and `swedencentral` as
+  serving regions. This streaming serving-region list is distinct from the
+  file model's resource-region list; check the linked docs for current
+  resource and deployment availability.
+  Each path needs its endpoint and API key; both models can use the same
+  resource when its region supports both.
 - Use recordings you have permission to process and obtain any required
   consent. The app sends audio to Azure. Enter keys in the app, not in the
   notebook or source files.
