@@ -1,6 +1,7 @@
 Choose live captions when you need words as someone speaks, or fast file
 transcription when you need speaker labels and timestamps after a recording.
-This local Gradio app lets you try both with MAI-Transcribe-2 models.
+This local Gradio app lets you try both with MAI-Transcribe-2 models. It's for
+Python developers adding transcription to meeting, media, or captioning apps.
 Use recordings you have permission to process.
 
 After completing this recipe, you can:
@@ -49,8 +50,17 @@ its results with your own audio instead.
 
 ## Before you start
 
+Estimated time, approximate:
+
+- **Setup:** 15 to 25 minutes to create the resource and streaming deployment
+  and install dependencies. A clean dependency install took about 3 minutes
+  in testing.
+- **App walkthrough:** about 10 minutes.
+- **Optional API examples:** about 5 minutes, including about 31 seconds of
+  streaming.
+
 - Open this notebook from the Forgebook `notebooks/` directory with Python 3.11
-  and Jupyter. Its `data/mai-transcribe-2/` folder contains the app, the
+  or later and Jupyter. Its `data/mai-transcribe-2/` folder contains the app, the
   sample recording, and the dependencies.
 - [Create a Microsoft Foundry resource for Speech](https://learn.microsoft.com/azure/ai-services/multi-service-resource?pivots=azportal)
   or use one you already have. For file transcription, choose a region
@@ -143,6 +153,7 @@ send a request.
 
 
 ```python
+# Displays the app inline; it prints no output of its own.
 import sys
 from pathlib import Path
 
@@ -301,12 +312,14 @@ boundaries, and labels can vary between runs. Speaker IDs are labels within
 this response, not names. Check words, speakers, and times against the
 recording.
 
-If you receive 401 or 403, check that the API key belongs to the resource
-identified by the endpoint and that key-based access is enabled. If the
-service rejects enhanced mode, check the resource's region and model
-availability. For streaming connection errors, check the resource endpoint
-and deployment name; reconnect before sending more audio. See
-[Speech authentication troubleshooting](https://learn.microsoft.com/azure/ai-services/speech-service/troubleshooting#authentication-failed).
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| 401 or 403 | The key doesn't match the endpoint's resource, or key-based access is disabled | Copy the key and endpoint from the same resource; enable key-based access |
+| Enhanced mode rejected | The resource region doesn't support MAI-Transcribe | Use a supported region from the regions table |
+| Streaming connection fails | Wrong endpoint or deployment name | Check `MAI_STREAMING_ENDPOINT` and `MAI_STREAMING_DEPLOYMENT`; reconnect before sending more audio |
+| Empty transcript or no word timestamps | The audio has no speech, or the request options changed | Check the recording and the `definition` options |
+
+See [Speech authentication troubleshooting](https://learn.microsoft.com/azure/ai-services/speech-service/troubleshooting#authentication-failed).
 
 ## Time every word
 
@@ -466,17 +479,30 @@ event rules to microphone audio.
 
 The saved results connect the objectives to three reusable patterns:
 
-- A file request enabled speaker labels and timestamps, separating two
-  speakers and timing their turns and words.
-- The phrase-list comparison showed "sign-off" with a hint and not without
-  it; hints increase likelihood but don't guarantee a word.
-- Streaming revised "Q2" to "Q3 budget" before committing the text;
-  provisional captions can change, while committed text is retained.
+- **Speaker labels and timestamps:** use them when you review a completed
+  recording. A file request separated two speakers and timed their turns
+  and words.
+- **Phrase lists:** use them when names or product terms are misheard. The
+  comparison showed "sign-off" with a hint and not without it; hints
+  increase likelihood but don't guarantee a word.
+- **Provisional and committed captions:** use them when people need words
+  while someone speaks. Streaming revised "Q2" to "Q3 budget" before
+  committing the text; provisional captions can change, while committed
+  text is retained.
 
 The examples use two Azure Speech
 interfaces: `transcribe` posts a definition to
 the fast transcription API, and `stream_meeting` speaks the Realtime API's
 `session.update`, `append`, and `commit` protocol.
+
+To reuse the sample, copy these pieces from `data/mai-transcribe-2/`:
+
+- `app.py`: `file_definition` builds file requests from app options, and
+  `MaiRealtimeStreamHandler` streams microphone audio.
+- `recipe_helpers.py`: `prepare_recording` converts audio to mono 16-kHz
+  PCM WAV.
+- This notebook's `transcribe` and `stream_meeting` cells: minimal request
+  and streaming clients.
 
 ## Tune it for your recordings
 
