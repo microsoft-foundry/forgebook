@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AXES,
+  COMMENT_LIMIT,
   MARKER,
   SCHEMA,
   TOTAL_POINTS,
@@ -252,6 +253,70 @@ test("renderComment leads with the marker and includes the full scorecard", () =
   assert.match(body, /Verdict: Revise and resubmit, 76\/105/);
   for (const [axis, max] of AXES) assert.ok(body.includes(`| ${axis} |`) && body.includes(`/${max} |`), axis);
   assert.match(body, /\| <code>no&#95;leading&#95;h1<\/code> \| pass/);
+});
+
+function assertWellFormed(body) {
+  assert.ok(body.startsWith(MARKER));
+  assert.equal(body.split(MARKER).length, 2, "exactly one marker");
+  assert.doesNotMatch(body, /&#?[0-9a-z]*$/m, "no entity is split at a line end");
+  assert.doesNotMatch(body, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/, "no split surrogate pair");
+  const lines = body.split("\n");
+  lines.forEach((line, i) => {
+    if (/^\|[-:|]+\|$/.test(line)) assert.match(lines[i - 1], /^\| (Axis|Check) \|/, "separator follows its header");
+    if (/^\| (Axis|Check) \|/.test(line)) assert.match(lines[i + 1] ?? "", /^\|[-:|]+\|$/, "header has its separator");
+    if (line.startsWith("| ")) assert.equal(line.split("|").length, 5, line);
+  });
+  assert.doesNotMatch(lines.at(-1), /^(#{1,6} |\| (Axis|Check) \||\|[-:|]+\|$)/, "does not end on a heading or bare table header");
+}
+
+function hugeReview(recipes = 3) {
+  const big = (label) => `${label} ${"pipe | and <tag> @user 🎉 ".repeat(400)}`;
+  const one = review(undefined, {
+    verdict_reason: big("reason"),
+    hypothesis: big("hypothesis"),
+    assumptions: Array.from({ length: 8 }, (_, i) => big(`assumption ${i}`)),
+    required_fixes: Array.from({ length: 15 }, (_, i) => ({ severity: "Required", location: big(`loc ${i}`), finding: big("finding"), impact: big("impact"), fix: big("fix") })),
+    advisory: Array.from({ length: 15 }, (_, i) => ({ severity: "Nit", location: `Cell ${i}`, finding: big("advisory finding"), fix: big("advisory fix") })),
+  }).recipes[0];
+  one.scores.forEach((score) => (score.notes = big("notes")));
+  const paths = Array.from({ length: recipes }, (_, i) => `notebooks/demo-${i}.ipynb`);
+  return { review: { schema: SCHEMA, recipes: paths.map((notebook) => ({ ...one, notebook })) }, targets: paths.map((path) => ({ path, slug: "demo" })) };
+}
+
+test("renderComment leaves reports under the limit untouched", () => {
+  const body = renderComment(review(), [target], ctx);
+  assert.doesNotMatch(body, /shortened|cut here|omitted/);
+  assert.match(body, /Stale text\./);
+});
+
+test("renderComment shortens oversized reports on logical boundaries with a notice", () => {
+  const { review: huge, targets } = hugeReview();
+  const body = renderComment(huge, targets, ctx);
+  assert.ok(body.length <= COMMENT_LIMIT, String(body.length));
+  assertWellFormed(body);
+  assert.match(body, /> \[!WARNING\]\n> This report was shortened/);
+  assert.match(body, /cookbook-review-response/);
+  assert.equal(body.match(/\*\*Verdict: /g).length, 3, "every recipe keeps its verdict");
+  assert.equal(body.match(/\| \*\*Total\*\* \|/g).length, 3, "every recipe keeps its scorecard");
+  for (const [axis] of AXES) assert.equal(body.split(`| ${axis} |`).length, 4, axis);
+  assert.match(body, /more (advisory notes|required fixes) omitted to fit the comment limit/);
+  assert.doesNotMatch(body, /cut here/);
+});
+
+test("renderComment cuts at a whole line, never mid-structure, when shortening is not enough", () => {
+  const { review: huge, targets } = hugeReview(1);
+  for (const limit of [2500, 3000, 3500, 4000]) {
+    const body = renderComment(huge, targets, ctx, limit);
+    assert.ok(body.length <= limit, `${body.length} > ${limit}`);
+    assertWellFormed(body.slice(0, body.lastIndexOf("\n\n_Report cut here")));
+    assert.match(body, /> \[!WARNING\]/);
+    assert.match(body, /_Report cut here to fit the comment limit\. See the \[workflow run\]\(https:\/\/example\.test\/run\) for the rest\._$/);
+  }
+});
+
+test("sanitize shortens at a word boundary and never splits a surrogate pair", () => {
+  assert.equal(sanitize("alpha beta gamma delta", 18), "alpha beta gamma…");
+  assert.equal(sanitize(`${"x".repeat(8)}🎉🎉`, 9), `${"x".repeat(8)}…`);
 });
 
 test("renderFailure never includes a score", () => {

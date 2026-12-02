@@ -337,54 +337,70 @@ function inlineMarkdown(text) {
 // headings), no raw HTML or comments, no Markdown escapes, no table-cell
 // breaks, no notifying @mentions, bounded length.
 export function sanitize(value, max = 2000) {
-  let text = String(value ?? "").replace(/\s+/g, " ").trim();
-  if (text.length > max) text = `${text.slice(0, max)}…`;
-  return inlineMarkdown(text);
+  return inlineMarkdown(clip(String(value ?? "").replace(/\s+/g, " ").trim(), max));
+}
+
+// Shorten plain text before encoding, preferring a word boundary and never
+// splitting a surrogate pair.
+function clip(text, max) {
+  if (text.length <= max) return text;
+  let end = max;
+  const space = text.lastIndexOf(" ", max);
+  if (space > max * 0.8) end = space;
+  else if (/[\uD800-\uDBFF]/.test(text[end - 1])) end -= 1;
+  return `${text.slice(0, end).trimEnd()}…`;
 }
 
 const cellText = sanitize;
 
-function renderMechanical(target) {
+function renderMechanical(target, max = 300) {
   const health = target.health;
   if (!health || !Array.isArray(health.checks)) {
     return "| Static health check | not run | Health check output unavailable |";
   }
   const rows = health.checks.map(
-    (check) => `| ${code(check.name, 80)} | ${check.passed ? "pass" : "fail"} (${cellText(check.severity, 20)}) | ${cellText(check.evidence, 300)} |`,
+    (check) => `| ${code(check.name, 80)} | ${check.passed ? "pass" : "fail"} (${cellText(check.severity, 20)}) | ${cellText(check.evidence, max)} |`,
   );
-  for (const warning of health.warnings ?? []) rows.push(`| warning | note | ${cellText(warning, 300)} |`);
+  for (const warning of health.warnings ?? []) rows.push(`| warning | note | ${cellText(warning, max)} |`);
   return rows.join("\n");
 }
 
-function renderRecipe(recipe, target, ctx) {
+function renderRecipe(recipe, target, ctx, level = RENDER_LEVELS[0]) {
+  const n = (max) => Math.max(40, Math.floor(max * level.scale));
+  const say = (value, max) => sanitize(value, n(max));
+  const omitted = (count, what) => (count > 0 ? [`_${count} more ${what} omitted to fit the comment limit._`] : []);
   const segment = (part) => encodeURIComponent(part).replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
   const link = `https://github.com/${ctx.repo}/blob/${ctx.headSha}/${target.path.split("/").map(segment).join("/")}`;
   const lines = [
     `### [${code(target.path)}](${link})${target.slug ? ` (slug ${code(target.slug, 100)})` : ""}`,
     "",
-    `**Verdict: ${recipe.verdict}, ${recipe.total}/${TOTAL_POINTS}.** ${sanitize(recipe.verdict_reason, 600)}`,
+    `**Verdict: ${recipe.verdict}, ${recipe.total}/${TOTAL_POINTS}.** ${say(recipe.verdict_reason, 600)}`,
   ];
-  if (isText(recipe.publish_override)) lines.push("", `Publish override: ${sanitize(recipe.publish_override, 600)}`);
+  if (isText(recipe.publish_override)) lines.push("", `Publish override: ${say(recipe.publish_override, 600)}`);
   lines.push(
     "",
-    `- **Hypothesis:** ${sanitize(recipe.hypothesis, 600)}`,
-    `- **Success criterion:** ${sanitize(recipe.success_criterion, 600)}`,
-    `- **Confidence:** ${recipe.confidence}. ${sanitize(recipe.confidence_reason, 600)}`,
+    `- **Hypothesis:** ${say(recipe.hypothesis, 600)}`,
+    `- **Success criterion:** ${say(recipe.success_criterion, 600)}`,
+    `- **Confidence:** ${recipe.confidence}. ${say(recipe.confidence_reason, 600)}`,
   );
-  for (const assumption of (recipe.assumptions ?? []).slice(0, 8)) lines.push(`- **Assumption:** ${sanitize(assumption, 400)}`);
+  const assumptions = recipe.assumptions ?? [];
+  for (const assumption of assumptions.slice(0, level.assumptions)) lines.push(`- **Assumption:** ${say(assumption, 400)}`);
+  if (assumptions.length > level.assumptions) lines.push(`- ${omitted(assumptions.length - level.assumptions, "assumptions")[0]}`);
 
   lines.push("", "#### Required fixes", "");
   if (recipe.required_fixes.length === 0) lines.push("None found.");
-  recipe.required_fixes.slice(0, 15).forEach((fix, i) => {
+  const fixes = recipe.required_fixes.slice(0, level.fixes);
+  fixes.forEach((fix, i) => {
     lines.push(
-      `${i + 1}. **${fix.severity}: ${sanitize(fix.location, 200)}.** ${sanitize(fix.finding, 1200)}`,
-      `   - Impact: ${sanitize(fix.impact, 800)}`,
-      `   - Fix: ${sanitize(fix.fix, 1500)}`,
+      `${i + 1}. **${fix.severity}: ${say(fix.location, 200)}.** ${say(fix.finding, 1200)}`,
+      `   - Impact: ${say(fix.impact, 800)}`,
+      `   - Fix: ${say(fix.fix, 1500)}`,
     );
   });
+  if (recipe.required_fixes.length > fixes.length) lines.push("", ...omitted(recipe.required_fixes.length - fixes.length, "required fixes"));
 
   lines.push("", "#### Scorecard", "", "| Axis | Score | Notes |", "|---|---:|---|");
-  for (const score of recipe.scores) lines.push(`| ${score.axis} | ${score.score}/${score.max} | ${cellText(score.notes, 600)} |`);
+  for (const score of recipe.scores) lines.push(`| ${score.axis} | ${score.score}/${score.max} | ${cellText(score.notes, n(600))} |`);
   lines.push(`| **Total** | **${recipe.total}/${TOTAL_POINTS}** | |`);
 
   lines.push(
@@ -395,16 +411,21 @@ function renderRecipe(recipe, target, ctx) {
     "",
     "| Check | Result | Evidence |",
     "|---|---|---|",
-    renderMechanical(target),
+    renderMechanical(target, n(300)),
   );
 
+  const advisory = recipe.advisory.slice(0, level.advisory);
   if (recipe.advisory.length) {
     lines.push("", "#### Advisory", "");
-    for (const note of recipe.advisory.slice(0, 15)) {
-      lines.push(`- **${note.severity}: ${sanitize(note.location, 200)}.** ${sanitize(note.finding, 800)} ${sanitize(note.fix, 800)}`);
+    for (const note of advisory) {
+      lines.push(`- **${note.severity}: ${say(note.location, 200)}.** ${say(note.finding, 800)} ${say(note.fix, 800)}`);
+    }
+    if (recipe.advisory.length > advisory.length) {
+      if (advisory.length) lines.push("");
+      lines.push(...omitted(recipe.advisory.length - advisory.length, "advisory notes"));
     }
   }
-  lines.push("", `**Keep:** ${sanitize(recipe.praise, 800)}`);
+  lines.push("", `**Keep:** ${say(recipe.praise, 800)}`);
   return lines.join("\n");
 }
 
@@ -418,11 +439,56 @@ function header(ctx) {
   ];
 }
 
-export function renderComment(review, targets, ctx) {
+// GitHub rejects comment bodies over 65,536 characters. JavaScript lengths
+// count UTF-16 code units, which never undercount characters.
+export const COMMENT_LIMIT = 65000;
+
+// Progressively shorter renderings. The verdict, every score, and the first
+// required fixes survive every level; prose is abbreviated before items are
+// dropped, and advisory notes go before required fixes.
+const RENDER_LEVELS = [
+  { scale: 1, assumptions: 8, fixes: 15, advisory: 15 },
+  { scale: 0.5, assumptions: 8, fixes: 15, advisory: 5 },
+  { scale: 0.25, assumptions: 3, fixes: 10, advisory: 0 },
+  { scale: 0.1, assumptions: 0, fixes: 5, advisory: 0 },
+];
+
+function shortenedNotice(ctx) {
+  return `> [!WARNING]\n> This report was shortened to fit GitHub's comment size limit: long notes are abbreviated and lower-priority items are omitted. The complete model response is in the \`cookbook-review-response\` artifact of the [workflow run](${ctx.runUrl}), kept for 3 days.`;
+}
+
+// Last resort: keep whole lines only, so no entity, code span, link, or table
+// row is split, then drop structure that would be left without content.
+function cutAtLine(body, limit) {
+  const lines = body.split("\n");
+  const kept = [];
+  let size = 0;
+  for (const line of lines) {
+    if (size + line.length + 1 > limit) break;
+    kept.push(line);
+    size += line.length + 1;
+  }
+  const dangling = (line) => line === "" || line === "---" || /^#{1,6} /.test(line) || /^\|[-:| ]+\|$/.test(line) || /^\| (Axis|Check) \|/.test(line);
+  while (kept.length && dangling(kept[kept.length - 1])) kept.pop();
+  return kept.join("\n");
+}
+
+export function renderComment(review, targets, ctx, limit = COMMENT_LIMIT) {
   const byPath = new Map(targets.map((target) => [target.path, target]));
-  const sections = review.recipes.map((recipe) => renderRecipe(recipe, byPath.get(recipe.notebook), ctx));
   const footer = `<sub>Model: ${sanitize(ctx.model || "Copilot CLI default", 80)}. Static review of PR content only; no notebook or PR code was executed. Re-run from the Actions tab with the PR number.</sub>`;
-  return [...header(ctx), "", sections.join("\n\n---\n\n"), "", footer].join("\n").slice(0, 65000);
+  const build = (level, notice) => {
+    const sections = review.recipes.map((recipe) => renderRecipe(recipe, byPath.get(recipe.notebook), ctx, level));
+    return [...header(ctx), ...(notice ? ["", notice] : []), "", sections.join("\n\n---\n\n"), "", footer].join("\n");
+  };
+  const full = build(RENDER_LEVELS[0]);
+  if (full.length <= limit) return full;
+  const notice = shortenedNotice(ctx);
+  for (const level of RENDER_LEVELS.slice(1)) {
+    const body = build(level, notice);
+    if (body.length <= limit) return body;
+  }
+  const ending = `\n\n_Report cut here to fit the comment limit. See the [workflow run](${ctx.runUrl}) for the rest._`;
+  return cutAtLine(build(RENDER_LEVELS.at(-1), notice), limit - ending.length) + ending;
 }
 
 export function renderFailure(reason, ctx) {
