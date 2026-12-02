@@ -1,8 +1,13 @@
-Run real-time speech-to-text with MAI-Transcribe-2-Streaming and fast
-transcription with MAI-Transcribe-2 in an easy-to-run local Gradio app.
-Use the microphone for live captions or submit your own recording. Compare
-speaker labels, timestamps, and phrase-list behavior with the audio.
+Choose live captions when you need words as someone speaks, or fast file
+transcription when you need speaker labels and timestamps after a recording.
+This local Gradio app lets you try both with MAI-Transcribe-2 models.
 Use recordings you have permission to process.
+
+After completing this recipe, you can:
+
+- Configure a file transcription request with speaker labels and timestamps.
+- Compare transcripts with and without a phrase-list hint.
+- Interpret provisional and committed captions in a streaming response.
 
 ## Watch the app transcribe a meeting
 
@@ -31,41 +36,27 @@ Explore the scenarios highlighted in the
 - **Live speech:** watch provisional captions appear and change while a
   person speaks.
 
-## Published model benchmarks
+## Choose an interface
 
-MAI-Transcribe-2 reached the accuracy-latency Pareto frontier on
-[Artificial Analysis](https://artificialanalysis.ai/speech-to-text/non-streaming).
-MAI-Transcribe-2-Streaming debuted at No. 1 for final and partial transcript
-accuracy. Use the app to assess the models on your own audio; it doesn't
-calculate word error rate (WER) or latency.
-
-| | MAI-Transcribe-2 | MAI-Transcribe-2-Streaming |
+| Need | Interface | Result |
 | --- | --- | --- |
-| Interface | Fast transcription API, for recorded files | Realtime API, for live audio |
-| Accuracy | 2.0% word error rate (WER), No. 4; 3.4% average WER on the top 25 FLEURS languages | 2.5% WER, No. 1 on Artificial Analysis for final and partial transcripts |
-| Speed | An hour of audio in about 10 seconds of model inference | First partial words in just over 100 ms |
-| Introductory price, through December 31, 2026 | $0.10 per audio hour | $0.54 per audio hour |
-| Capabilities | Speaker diarization, word timestamps, and phrase-list biasing across [60 languages](https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe) | Live partials that are revised as context arrives |
-| Availability | [Model catalog: generally available](https://ai.azure.com/catalog/models/MAI-Transcribe-2) | [Public preview](https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming-realtime) |
+| A completed recording with speaker labels or timestamps | [Fast transcription](https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe) | A transcript with optional speaker and timing information |
+| Captions while someone speaks | [Realtime API](https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming-realtime) | Provisional and committed text as audio streams |
 
-<small style="font-size: 0.875rem; line-height: 1.42857;">Sources: [MAI-Transcribe-2](https://microsoft.ai/models/mai-transcribe-2/) and
-[MAI-Transcribe-2-Streaming](https://microsoft.ai/news/our-first-streaming-transcription-model/)
-from Microsoft AI.</small>
-
-<figure>
-  <img src="media/mai-transcribe-2/06-mai-fleurs-wer.png" alt="FLEURS forced-language WER across 60 languages: MAI Transcribe 2 5.2%; Gemini 3.1 Pro 5.3%; Scribe v2 6.2%; Gemini 3.5 Transcribe 5.9%; Gemini 3.6 Flash 6.9%; GPT-Transcribe 10.4%; Whisper v3-large 22.8%. Lower is better. Gemini 3.5 uses Gemini 3.1 Pro for Urdu; Gemini 3.6 uses it for Bulgarian." style="width:100%;height:auto">
-  <figcaption>FLEURS word error rates across 60 languages; lower is better. Microsoft AI's accompanying text calls the charted model "MAI Transcribe 2.1." Source: <a href="https://microsoft.ai/models/mai-transcribe-2/">Microsoft AI</a>.</figcaption>
-</figure>
+Streaming is in public preview without an SLA and isn't recommended for
+production workloads. This app doesn't measure accuracy or latency; compare
+its results with your own audio instead.
 
 ## Before you start
 
 - Open this notebook from the Forgebook `notebooks/` directory with Python 3.11
   and Jupyter. Its `data/mai-transcribe-2/` folder contains the app, the
   sample recording, and the dependencies.
-- For file transcription, have a Microsoft Foundry resource for Speech in a
-  a region marked as supported in the **Transcribe with MAI-Transcribe** column
+- [Create a Microsoft Foundry resource for Speech](https://learn.microsoft.com/azure/ai-services/multi-service-resource?pivots=azportal)
+  or use one you already have. For file transcription, choose a region
+  marked as supported in the **Transcribe with MAI-Transcribe** column
   of the [Speech service regions table](https://learn.microsoft.com/azure/ai-services/speech-service/regions?tabs=llmspeech).
-  The currently listed resource regions are `centralindia`, `eastus`,
+  The currently listed resource regions are `centralindia`, `centralus`, `eastus`,
   `northeurope`, `southeastasia`, `swedencentral`, `westeurope`, `westus`, and
   `westus2`. For live transcription, deploy MAI-Transcribe-2-Streaming and
   follow its [availability guide](https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming#availability-and-regions),
@@ -75,6 +66,42 @@ from Microsoft AI.</small>
   resource and deployment availability.
   Each path needs its endpoint and API key; both models can use the same
   resource when its region supports both.
+
+### Find the endpoint, key, and deployment
+
+In the Azure portal, open your resource and select **Keys and Endpoint**;
+use its resource endpoint and a key for the app. For live audio, open your
+project in the Foundry portal, select **Build** > **Models** > **Deploy a
+base model**, find MAI-Transcribe-2-Streaming, and select **Deploy**. Note
+the deployment name on the Models page. The fast transcription API selects
+its model in the request and doesn't need a separate model deployment.
+
+Alternatively, in Bash with the [Azure CLI](https://learn.microsoft.com/cli/azure/)
+signed in to the correct subscription, replace the two values below. The
+commands get the resource endpoint and key and list streaming deployments:
+
+```bash
+RESOURCE_GROUP="<resource-group>"
+RESOURCE_NAME="<resource-name>"
+MAI_ENDPOINT="$(az cognitiveservices account show --resource-group "$RESOURCE_GROUP" --name "$RESOURCE_NAME" --query properties.endpoint -o tsv)"
+MAI_API_KEY="$(az cognitiveservices account keys list --resource-group "$RESOURCE_GROUP" --name "$RESOURCE_NAME" --query key1 -o tsv)"
+export MAI_ENDPOINT MAI_API_KEY
+az cognitiveservices account deployment list --resource-group "$RESOURCE_GROUP" --name "$RESOURCE_NAME" --query "[?properties.model.name=='MAI-Transcribe-2-Streaming'].name" -o tsv
+```
+
+The list command finds existing deployments; create one in Foundry first if
+the list is empty. For the API examples, export `MAI_STREAMING_DEPLOYMENT`
+with the deployment name if it differs from `MAI-Transcribe-2-Streaming`.
+If streaming uses a different resource, repeat the endpoint and key lookup
+for that resource and export them as `MAI_STREAMING_ENDPOINT` and
+`MAI_STREAMING_API_KEY`. Start Jupyter from the same shell so the kernel
+inherits these variables. For the app, enter the endpoint, key, and deployment
+name in **Settings**; shell variables are for the API examples only.
+See the CLI references for [accounts](https://learn.microsoft.com/cli/azure/cognitiveservices/account),
+[keys](https://learn.microsoft.com/cli/azure/cognitiveservices/account/keys),
+and [deployments](https://learn.microsoft.com/cli/azure/cognitiveservices/account/deployment).
+Don't print or share keys, enable shell tracing, or save keys in the notebook.
+
 - Use recordings you have permission to process and obtain any required
   consent. The app sends audio to Azure. Enter keys in the app, not in the
   notebook or source files.
@@ -96,7 +123,8 @@ the optional API examples.
 
 Run the next cell to launch the app inline in the notebook; Gradio also
 provides a local URL if you prefer a separate browser tab. Open **Settings**
-on the left. Under **Model configuration**, enter the endpoint and API key for the model you want to
+on the left. The next cell displays the app and a local URL. Under **Model
+configuration**, enter the endpoint and API key for the model you want to
 use. If your streaming deployment has a custom name, enter that name under
 **MAI-Transcribe-2-Streaming**.
 
@@ -151,6 +179,10 @@ Realtime API for streaming. Outputs can vary between runs.
 - For the streaming example, deploy MAI-Transcribe-2-Streaming. If its
   deployment name differs, set `MAI_STREAMING_DEPLOYMENT`; if it's on another
   resource, set `MAI_STREAMING_ENDPOINT` to that resource's base endpoint.
+  Use the portal or CLI steps above to find these values.
+
+The examples use the [fast transcription REST API](https://learn.microsoft.com/rest/api/speechtotext/transcriptions/transcribe)
+and the [Realtime API](https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming-realtime).
 
 Running all the examples sends three file requests and streams the 31-second
 sample once. Those requests are billed separately from app requests.
@@ -269,9 +301,11 @@ boundaries, and labels can vary between runs. Speaker IDs are labels within
 this response, not names. Check words, speakers, and times against the
 recording.
 
-If you receive 401 or 403, check your sign-in, Speech data role, resource
-endpoint, and custom-subdomain setup. If the service rejects enhanced mode,
-check the resource's region and model availability. See
+If you receive 401 or 403, check that the API key belongs to the resource
+identified by the endpoint and that key-based access is enabled. If the
+service rejects enhanced mode, check the resource's region and model
+availability. For streaming connection errors, check the resource endpoint
+and deployment name; reconnect before sending more audio. See
 [Speech authentication troubleshooting](https://learn.microsoft.com/azure/ai-services/speech-service/troubleshooting#authentication-failed).
 
 ## Time every word
@@ -430,10 +464,16 @@ event rules to microphone audio.
 
 ## What the sample shows
 
-In the saved results, MAI-Transcribe-2 separated two speakers and timed each
-turn, timed every word, and spelled "sign-off" the way the phrase list asked.
-MAI-Transcribe-2-Streaming captioned the same audio live and corrected
-"Q2" to "Q3 budget" before committing it. The examples use two Azure Speech
+The saved results connect the objectives to three reusable patterns:
+
+- A file request enabled speaker labels and timestamps, separating two
+  speakers and timing their turns and words.
+- The phrase-list comparison showed "sign-off" with a hint and not without
+  it; hints increase likelihood but don't guarantee a word.
+- Streaming revised "Q2" to "Q3 budget" before committing the text;
+  provisional captions can change, while committed text is retained.
+
+The examples use two Azure Speech
 interfaces: `transcribe` posts a definition to
 the fast transcription API, and `stream_meeting` speaks the Realtime API's
 `session.update`, `append`, and `commit` protocol.
