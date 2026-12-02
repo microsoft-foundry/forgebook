@@ -39,3 +39,14 @@ test("manual reruns only run the default-branch workflow", () => {
   assert.equal(workflow.on.workflow_dispatch.inputs.pr_number.required, true);
   assert.match(prepare.if, /github\.ref == 'refs\/heads\/main'/);
 });
+
+test("crashes in prepare or publish still leave an explicit error status", () => {
+  const collectFallback = prepare.steps.find((s) => s.name === "Mark the commit when collection crashes");
+  assert.match(collectFallback.if, /failure\(\)/);
+  const publishFallback = publish.steps.find((s) => s.name === "Mark the commit when publishing crashes");
+  assert.match(publishFallback.if, /failure\(\) && steps\.publish\.outputs\.reported != 'true'/);
+  for (const step of [collectFallback, publishFallback]) {
+    assert.match(step.run, /state=error/);
+    assert.doesNotMatch(step.run, /\$\{\{/);
+  }
+});

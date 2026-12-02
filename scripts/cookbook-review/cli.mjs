@@ -8,13 +8,16 @@
 // REST API as data only; it is never checked out, imported, or executed.
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   MARKER,
   MAX_TARGETS,
   extractJson,
+  fallbackSlug,
+  notebookChangeMap,
   renderComment,
   renderFailure,
   renderNotebook,
@@ -29,7 +32,7 @@ const MAX_NOTEBOOK_BYTES = 2_000_000;
 const MAX_PATCH_CHARS = 12_000;
 const MAX_CHANGES_CHARS = 60_000;
 const MAX_BODY_CHARS = 8_000;
-const MAX_UNTRUSTED_CHARS = 400_000;
+const MAX_UNTRUSTED_BYTES = 400_000;
 const RUBRIC_FILES = [
   [".agents/skills/cookbook-review/SKILL.md", "SKILL.md"],
   [".agents/skills/cookbook-review/references/rubric-detail.md", "references/rubric-detail.md"],
@@ -79,7 +82,7 @@ async function paginate(path) {
 }
 
 function setOutputs(outputs) {
-  const lines = Object.entries(outputs).map(([key, value]) => `${key}=${value}`);
+  const lines = Object.entries(outputs).map(([key, value]) => `${key}=${String(value).replace(/[\r\n]+/g, " ")}`);
   console.log(lines.join("\n"));
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join("\n")}\n`);
 }
@@ -102,8 +105,11 @@ function healthCheck(notebookPath, slug) {
 }
 
 function changesMarkdown(files) {
-  const rows = files.map((file) => `| \`${file.filename}\` | ${file.status} | +${file.additions} / -${file.deletions} |`);
-  let text = `# Changed files\n\n| File | Status | Lines |\n|---|---|---|\n${rows.join("\n")}\n\n# Patches\n\nNotebook patches are omitted; see the rendered notebooks.\n`;
+  const rows = files.map((file) => {
+    const renamed = file.previous_filename ? ` (from \`${file.previous_filename}\`)` : "";
+    return `| \`${file.filename}\`${renamed} | ${file.status} | +${file.additions} / -${file.deletions} |`;
+  });
+  let text = `# Changed files\n\n| File | Status | Lines |\n|---|---|---|\n${rows.join("\n")}\n\n# Patches\n\nNotebook patches are omitted here; each graded notebook has a cell-level change map in \`untrusted/*.changes.md\`.\n`;
   for (const file of files) {
     if (file.filename.endsWith(".ipynb") || !file.patch) continue;
     const patch = file.patch.length > MAX_PATCH_CHARS ? `${file.patch.slice(0, MAX_PATCH_CHARS)}\n[... patch truncated ...]` : file.patch;
@@ -117,8 +123,124 @@ function changesMarkdown(files) {
   return text;
 }
 
-async function collect() {
+const contentsPath = (path, ref) => `/repos/${repo()}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`;
+
+async function readRegistry(ref, label) {
   const { parse } = await import("yaml");
+  let text;
+  try {
+    text = (await api(contentsPath("registry.yaml", ref), { raw: true })).toString("utf8");
+  } catch (error) {
+    throw new Error(`Could not read registry.yaml at the ${label} (${ref}): ${error.message}`);
+  }
+  let registry;
+  try {
+    registry = parse(text);
+  } catch (error) {
+    throw new Error(`registry.yaml at the ${label} (${ref}) is not valid YAML: ${error.message}`);
+  }
+  if (!Array.isArray(registry)) throw new Error(`registry.yaml at the ${label} (${ref}) is not a list of entries.`);
+  return registry;
+}
+
+async function changeMapFor(target, files, mergeBase, headNotebook) {
+  const file = files.find((f) => f.filename === target.path);
+  if (!file) return "The notebook itself is unchanged in this PR; only its registry entry or assets changed.";
+  if (file.status === "added") return "New notebook in this PR; every cell is new.";
+  const basePath = file.previous_filename ?? target.path;
+  const bytes = await api(contentsPath(basePath, mergeBase), { raw: true }).catch(() => null);
+  if (!bytes) return `\`${basePath}\` could not be read at the merge base; treat every cell as changed.`;
+  if (bytes.length > MAX_NOTEBOOK_BYTES) return `\`${basePath}\` at the merge base is too large to diff; treat every cell as changed.`;
+  try {
+    return notebookChangeMap(JSON.parse(bytes.toString("utf8")), headNotebook);
+  } catch {
+    return `\`${basePath}\` at the merge base is not valid notebook JSON; treat every cell as changed.`;
+  }
+}
+
+function sizeOf(path) {
+  const stat = statSync(path);
+  if (!stat.isDirectory()) return stat.size;
+  return readdirSync(path).reduce((sum, name) => sum + sizeOf(join(path, name)), 0);
+}
+
+const bundleName = (path) => path.replace(/\//g, "__");
+
+async function buildBundle(pr, out, files, stage) {
+  const headSha = pr.head.sha;
+  const compare = await api(`/repos/${repo()}/compare/${encodeURIComponent(pr.base.ref)}...${headSha}?per_page=1`);
+  const mergeBase = compare.merge_base_commit?.sha;
+  if (!mergeBase) throw new Error(`Could not determine the merge base of ${pr.base.ref} and ${headSha}.`);
+  const baseRegistry = await readRegistry(mergeBase, "merge base");
+  const headRegistry = await readRegistry(headSha, "PR head");
+  const targets = selectTargets({ files, baseRegistry, headRegistry });
+  if (targets.length === 0) return { targets };
+
+  mkdirSync(join(out, "rubric"), { recursive: true });
+  for (const [source, target] of RUBRIC_FILES) {
+    if (!existsSync(join(REPO_ROOT, source))) continue;
+    mkdirSync(dirname(join(out, "rubric", target)), { recursive: true });
+    copyFileSync(join(REPO_ROOT, source), join(out, "rubric", target));
+  }
+
+  if (targets.length > MAX_TARGETS) {
+    return { targets, preflightError: `This PR changes ${targets.length} recipes; automatic grading handles at most ${MAX_TARGETS}. Split the PR or review manually.` };
+  }
+  const manifest = [
+    "# Untrusted PR content",
+    "",
+    `Merge base: \`${mergeBase}\`. Head: \`${headSha}\`.`,
+    "",
+    "- `untrusted/pr.md`: PR title and description",
+    "- `untrusted/changes.md`: changed files and bounded non-notebook patches",
+    "- `untrusted/registry-entries.json`: head registry entries for the graded recipes",
+    "- `untrusted/health.json`: static health-check results (workflow evidence)",
+  ];
+  const entries = new Map(headRegistry.map((entry) => [entry?.path, entry]));
+  const registryEntries = {};
+  const health = {};
+
+  for (const [index, target] of targets.entries()) {
+    const bytes = await api(contentsPath(target.path, headSha), { raw: true }).catch(() => null);
+    if (!bytes) return { targets, preflightError: `Could not read ${target.path} at ${headSha}.` };
+    if (bytes.length > MAX_NOTEBOOK_BYTES) {
+      return { targets, preflightError: `${target.path} is ${bytes.length} bytes; the limit for automatic grading is ${MAX_NOTEBOOK_BYTES}.` };
+    }
+    let notebook;
+    try {
+      notebook = JSON.parse(bytes.toString("utf8"));
+    } catch {
+      return { targets, preflightError: `${target.path} is not valid notebook JSON.` };
+    }
+    // Raw notebooks stay outside the uploaded bundle; the model only sees the
+    // bounded rendering. The original basename keeps slug inference correct.
+    const rawPath = join(stage, String(index), target.path.split("/").pop());
+    mkdirSync(dirname(rawPath), { recursive: true });
+    writeFileSync(rawPath, bytes);
+    target.health = healthCheck(rawPath, target.slug ?? fallbackSlug(target.path));
+    health[target.path] = target.health;
+    registryEntries[target.path] = entries.get(target.path) ?? null;
+
+    const renderedName = `untrusted/${bundleName(target.path)}.md`;
+    writeFileSync(join(out, renderedName), `# ${target.path}\n\n${renderNotebook(notebook)}\n`);
+    const changesName = `untrusted/${bundleName(target.path)}.changes.md`;
+    writeFileSync(join(out, changesName), `# Changes to ${target.path} since the merge base\n\n${await changeMapFor(target, files, mergeBase, notebook)}\n`);
+    manifest.push(`- \`${renderedName}\`: rendered notebook \`${target.path}\``, `- \`${changesName}\`: cell-level changes to \`${target.path}\``);
+  }
+
+  writeFileSync(join(out, "untrusted", "changes.md"), changesMarkdown(files));
+  writeFileSync(join(out, "untrusted", "pr.md"), `# ${pr.title}\n\n${(pr.body ?? "").slice(0, MAX_BODY_CHARS)}\n`);
+  writeFileSync(join(out, "untrusted", "registry-entries.json"), JSON.stringify(registryEntries, null, 2));
+  writeFileSync(join(out, "untrusted", "health.json"), JSON.stringify(health, null, 2));
+  writeFileSync(join(out, "untrusted", "MANIFEST.md"), `${manifest.join("\n")}\n`);
+  const untrustedBytes = sizeOf(join(out, "untrusted"));
+  if (untrustedBytes > MAX_UNTRUSTED_BYTES) {
+    return { targets, preflightError: `Review input is ${untrustedBytes} bytes; the limit for automatic grading is ${MAX_UNTRUSTED_BYTES}.` };
+  }
+  return { targets };
+}
+
+async function collect() {
   const out = resolve(env("BUNDLE_DIR"));
   const prNumber = Number(env("PR_NUMBER"));
   const automatic = env("EVENT_NAME") === "pull_request_target";
@@ -132,75 +254,23 @@ async function collect() {
     return setOutputs({ ...base, mode: "skip", reason: "Fork PR; a maintainer can run the workflow manually after reviewing the diff" });
   }
 
-  const files = await paginate(`/repos/${repo()}/pulls/${prNumber}/files`);
-  const baseRegistry = parse(readFileSync(join(REPO_ROOT, "registry.yaml"), "utf8"));
-  let headRegistry = [];
+  mkdirSync(join(out, "untrusted"), { recursive: true });
+  const stage = mkdtempSync(join(tmpdir(), "cookbook-review-"));
+  let result;
   try {
-    headRegistry = parse((await api(`/repos/${repo()}/contents/registry.yaml?ref=${headSha}`, { raw: true })).toString("utf8"));
+    const files = await paginate(`/repos/${repo()}/pulls/${prNumber}/files`);
+    result = await buildBundle(pr, out, files, stage);
   } catch (error) {
-    console.warn(`Could not read registry.yaml at head: ${error.message}`);
+    // Any collection error becomes an explicit failure report, never a silent skip.
+    result = { targets: [], preflightError: `Could not collect the PR for grading: ${String(error.message).slice(0, 500)}` };
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
   }
-  const targets = selectTargets({ files, baseRegistry, headRegistry });
-  if (targets.length === 0) return setOutputs({ ...base, mode: "skip", reason: "No recipe notebook, recipe asset, or registry entry changed" });
-
-  mkdirSync(join(out, "untrusted", "notebooks"), { recursive: true });
-  mkdirSync(join(out, "rubric"), { recursive: true });
-  for (const [source, target] of RUBRIC_FILES) {
-    if (!existsSync(join(REPO_ROOT, source))) continue;
-    mkdirSync(dirname(join(out, "rubric", target)), { recursive: true });
-    copyFileSync(join(REPO_ROOT, source), join(out, "rubric", target));
-  }
-
-  let preflightError = targets.length > MAX_TARGETS ? `This PR changes ${targets.length} recipes; automatic grading handles at most ${MAX_TARGETS}. Split the PR or review manually.` : "";
-  const manifest = ["# Untrusted PR content", "", "- `untrusted/pr.md`: PR title and description", "- `untrusted/changes.md`: changed files and bounded patches", "- `untrusted/registry-entries.json`: registry entries for the graded recipes", "- `untrusted/health.json`: static health-check results", ""];
-  const entries = new Map((Array.isArray(headRegistry) ? headRegistry : []).map((entry) => [entry?.path, entry]));
-  const registryEntries = {};
-  const health = {};
-  let untrustedChars = 0;
-
-  for (const target of preflightError ? [] : targets) {
-    const bytes = await api(`/repos/${repo()}/contents/${target.path.split("/").map(encodeURIComponent).join("/")}?ref=${headSha}`, { raw: true }).catch(() => null);
-    if (!bytes) {
-      preflightError = `Could not read ${target.path} at ${headSha}.`;
-      break;
-    }
-    if (bytes.length > MAX_NOTEBOOK_BYTES) {
-      preflightError = `${target.path} is ${bytes.length} bytes; the limit for automatic grading is ${MAX_NOTEBOOK_BYTES}.`;
-      break;
-    }
-    const localPath = join(out, "untrusted", "notebooks", target.path.replace(/\//g, "__"));
-    writeFileSync(localPath, bytes);
-    let notebook;
-    try {
-      notebook = JSON.parse(bytes.toString("utf8"));
-    } catch {
-      preflightError = `${target.path} is not valid notebook JSON.`;
-      break;
-    }
-    const rendered = `# ${target.path}\n\n${renderNotebook(notebook)}\n`;
-    const renderedName = `untrusted/${target.path.replace(/\//g, "__")}.md`;
-    writeFileSync(join(out, renderedName), rendered);
-    untrustedChars += rendered.length;
-    manifest.push(`- \`${renderedName}\`: rendered notebook \`${target.path}\``);
-    target.health = healthCheck(localPath, target.slug);
-    health[target.path] = target.health;
-    registryEntries[target.path] = entries.get(target.path) ?? null;
-  }
-
-  const changes = changesMarkdown(files);
-  const prText = `# ${pr.title}\n\n${(pr.body ?? "").slice(0, MAX_BODY_CHARS)}\n`;
-  writeFileSync(join(out, "untrusted", "changes.md"), changes);
-  writeFileSync(join(out, "untrusted", "pr.md"), prText);
-  writeFileSync(join(out, "untrusted", "registry-entries.json"), JSON.stringify(registryEntries, null, 2));
-  writeFileSync(join(out, "untrusted", "health.json"), JSON.stringify(health, null, 2));
-  writeFileSync(join(out, "untrusted", "MANIFEST.md"), `${manifest.join("\n")}\n`);
-  untrustedChars += changes.length + prText.length;
-  if (!preflightError && untrustedChars > MAX_UNTRUSTED_CHARS) {
-    preflightError = `Review input is ${untrustedChars} characters; the limit for automatic grading is ${MAX_UNTRUSTED_CHARS}.`;
-  }
+  const { targets, preflightError = "" } = result;
+  if (!preflightError && targets.length === 0) return setOutputs({ ...base, mode: "skip", reason: "No recipe notebook, recipe asset, or registry entry changed" });
 
   writeFileSync(join(out, "meta.json"), JSON.stringify({ prNumber, headSha, targets, preflightError }, null, 2));
-  await setStatus(headSha, "pending", preflightError ? "Preflight failed" : `Grading ${targets.length} recipe(s)`);
+  if (!preflightError) await setStatus(headSha, "pending", `Grading ${targets.length} recipe(s)`);
   setOutputs({ ...base, mode: preflightError ? "fail" : "grade", reason: preflightError || `Grading ${targets.map((t) => t.path).join(", ")}` });
 }
 
@@ -240,6 +310,7 @@ async function publish() {
   if (pr.head.sha !== headSha) {
     console.log(`PR head moved from ${headSha} to ${pr.head.sha}; not publishing a stale report.`);
     await setStatus(headSha, "error", `Stale: superseded by ${pr.head.sha.slice(0, 7)}`);
+    setOutputs({ reported: "true" });
     return;
   }
 
@@ -264,16 +335,25 @@ async function publish() {
     }
   }
 
+  let body;
+  let status;
+  if (!failure) {
+    try {
+      body = renderComment(review, targets, ctx);
+      status = statusFor(review);
+    } catch (error) {
+      failure = `The review passed validation but could not be rendered: ${error.message}`;
+    }
+  }
   if (failure) {
     console.error(`Cookbook review failed: ${failure}`);
-    await upsertComment(prNumber, renderFailure(failure, ctx));
-    await setStatus(headSha, "error", "Automatic grading failed; no score produced");
+    body = renderFailure(failure, ctx);
+    status = { state: "error", description: "Automatic grading failed; no score produced" };
     process.exitCode = 1;
-    return;
   }
-  await upsertComment(prNumber, renderComment(review, targets, ctx));
-  const status = statusFor(review);
+  await upsertComment(prNumber, body);
   await setStatus(headSha, status.state, status.description);
+  setOutputs({ reported: "true" });
 }
 
 const command = process.argv[2];

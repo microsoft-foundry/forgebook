@@ -85,6 +85,18 @@ jobs:
           BUNDLE_DIR: ${{ runner.temp }}/bundle
         run: node cookbook-review/cli.mjs collect
 
+      - name: Mark the commit when collection crashes
+        if: ${{ failure() && (steps.collect.outputs.head_sha || github.event.pull_request.head.sha) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.collect.outputs.head_sha || github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA"
+          -f state=error -f context=forgebook/cookbook-review
+          -f description="Collecting the PR for grading failed; no score produced"
+          -f target_url="$RUN_URL"
+
       - name: Upload grading bundle
         if: ${{ steps.collect.outputs.mode != 'skip' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -181,6 +193,7 @@ jobs:
           path: ${{ runner.temp }}/response
 
       - name: Validate and publish the review
+        id: publish
         working-directory: ./scripts
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -190,3 +203,17 @@ jobs:
           BUNDLE_DIR: ${{ runner.temp }}/bundle
           RESPONSE_DIR: ${{ runner.temp }}/response
         run: node cookbook-review/cli.mjs publish
+
+      # publish sets reported=true once it has written the final status. If it
+      # crashed first (API error, missing bundle), leave an explicit error, never pending.
+      - name: Mark the commit when publishing crashes
+        if: ${{ failure() && steps.publish.outputs.reported != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA"
+          -f state=error -f context=forgebook/cookbook-review
+          -f description="Publishing the review failed; no score produced"
+          -f target_url="$RUN_URL"

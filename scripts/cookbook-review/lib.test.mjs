@@ -6,6 +6,8 @@ import {
   SCHEMA,
   TOTAL_POINTS,
   extractJson,
+  fallbackSlug,
+  notebookChangeMap,
   renderComment,
   renderFailure,
   renderNotebook,
@@ -82,6 +84,48 @@ test("selectTargets finds changed notebooks, recipe assets, and changed registry
   assert.deepEqual(selectTargets({ files: [{ filename: "site/x.ts", status: "modified" }], baseRegistry, headRegistry }), []);
 });
 
+test("selectTargets uses the merge-base registry, so main-only registry edits are not graded", () => {
+  const mergeBase = [{ slug: "a", path: "notebooks/a.ipynb", title: "A" }];
+  const head = [...mergeBase, { slug: "new", path: "notebooks/new.ipynb", title: "New" }];
+  const files = [{ filename: "registry.yaml", status: "modified" }, { filename: "notebooks/new.ipynb", status: "added" }];
+  assert.deepEqual(selectTargets({ files, baseRegistry: mergeBase, headRegistry: head }), [{ path: "notebooks/new.ipynb", slug: "new" }]);
+});
+
+test("selectTargets grades recipes whose assets were deleted or renamed away", () => {
+  const registry = [
+    { slug: "a", path: "notebooks/a.ipynb", title: "A" },
+    { slug: "b", path: "notebooks/b.ipynb", title: "B" },
+  ];
+  const files = [
+    { filename: "notebooks/data/a/x.csv", status: "removed" },
+    { filename: "notebooks/data/other/y.csv", status: "renamed", previous_filename: "notebooks/media/b/01.png" },
+    { filename: "notebooks/gone.ipynb", status: "removed" },
+  ];
+  assert.deepEqual(selectTargets({ files, baseRegistry: registry, headRegistry: registry }), [
+    { path: "notebooks/a.ipynb", slug: "a" },
+    { path: "notebooks/b.ipynb", slug: "b" },
+  ]);
+});
+
+test("fallbackSlug uses the original notebook basename", () => {
+  assert.equal(fallbackSlug("notebooks/demo.ipynb"), "demo");
+  assert.equal(fallbackSlug("notebooks/examples/My_Recipe.ipynb"), "my-recipe");
+});
+
+test("notebookChangeMap reports modified, added, and removed cells against the merge base", () => {
+  const nb = (...sources) => ({ cells: sources.map(([cell_type, source]) => ({ cell_type, source })) });
+  const base = nb(["markdown", "Intro"], ["code", "old()"], ["code", "keep()"], ["markdown", "Gone"]);
+  const head = nb(["markdown", "Intro"], ["code", "new()"], ["code", "keep()"], ["code", "added()"]);
+  const map = notebookChangeMap(base, head);
+  assert.match(map, /Modified head cells: 2, 4/);
+  assert.match(map, /Removed merge-base cells: none/);
+  assert.match(map, /### Cell 2 modified \(was merge-base cell 2\)[\s\S]*old\(\)/);
+  const grown = notebookChangeMap(base, nb(["markdown", "Intro"], ["code", "old()"], ["code", "keep()"], ["markdown", "Gone"], ["code", "x()"]));
+  assert.match(grown, /Modified head cells: none\n- Added head cells: 5\n- Removed merge-base cells: none/);
+  assert.match(notebookChangeMap(head, nb(["markdown", "Intro"], ["code", "keep()"])), /Removed merge-base cells: base 2, base 4/);
+  assert.equal(notebookChangeMap(base, base), "No cell changes against the merge base.");
+});
+
 test("renderNotebook numbers cells and omits rich outputs", () => {
   const text = renderNotebook({
     cells: [
@@ -112,6 +156,16 @@ test("validateReview rejects wrong totals, verdicts, axes, and coverage", () => 
   bad.recipes[0].scores[0] = { axis: "Thesis", max: 15, score: 16, notes: "x" };
   assert.match(validateReview(bad, [target]).join("\n"), /scores\[0\]\.score must be an integer from 0 to 15/);
   assert.match(validateReview(review(), [{ path: "notebooks/other.ipynb" }]).join("\n"), /recipes must cover exactly/);
+});
+
+test("validateReview rejects non-array assumptions so publish cannot crash on them", () => {
+  for (const assumptions of [{}, "text", [1], [""]]) {
+    assert.match(validateReview(review(undefined, { assumptions }), [target]).join("\n"), /assumptions must be an array of non-empty strings/);
+  }
+  const omitted = review();
+  delete omitted.recipes[0].assumptions;
+  assert.deepEqual(validateReview(omitted, [target]), []);
+  assert.doesNotThrow(() => renderComment(omitted, [target], ctx));
 });
 
 test("validateReview allows a lower verdict only through the publish override", () => {

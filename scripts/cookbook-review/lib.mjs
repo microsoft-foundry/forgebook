@@ -42,8 +42,15 @@ function entriesBySlug(registry) {
   return map;
 }
 
+// Same rule as infer_slug in recipe-health-check.py, applied to the original
+// notebook basename rather than a staged file name.
+export function fallbackSlug(path) {
+  return String(path).split("/").pop().replace(/\.ipynb$/, "").toLowerCase().replace(/_/g, "-");
+}
+
 // Decide which recipes a PR touches: changed notebooks, recipes whose
-// data/media folder changed, and recipes whose registry entry changed.
+// data/media folder changed (including deleted or renamed assets), and recipes
+// whose registry entry changed. baseRegistry must be read at the merge base.
 export function selectTargets({ files, baseRegistry, headRegistry }) {
   const head = entriesBySlug(headRegistry);
   const base = entriesBySlug(baseRegistry);
@@ -56,13 +63,14 @@ export function selectTargets({ files, baseRegistry, headRegistry }) {
   };
 
   for (const file of files) {
-    if (file.status === "removed") continue;
     if (file.filename.endsWith(".ipynb")) {
-      add(file.filename);
+      if (file.status !== "removed") add(file.filename);
       continue;
     }
-    const asset = RECIPE_ASSET.exec(file.filename);
-    if (asset && head.has(asset[1])) add(head.get(asset[1]).path, asset[1]);
+    for (const name of [file.filename, file.previous_filename]) {
+      const asset = RECIPE_ASSET.exec(name ?? "");
+      if (asset && head.has(asset[1])) add(head.get(asset[1]).path, asset[1]);
+    }
   }
   if (files.some((file) => file.filename === "registry.yaml")) {
     for (const [slug, entry] of head) {
@@ -108,6 +116,76 @@ export function renderNotebook(notebook, { maxOutputChars = 1500 } = {}) {
   return parts.join("\n\n");
 }
 
+const MAX_DIFF_CELLS = 1_000_000;
+
+// Cell-level change map between the merge-base and head notebook, so required
+// fixes on an existing recipe can be scoped to what the PR changed. Cells are
+// matched by type and source with an LCS; unmatched runs are reported as
+// modified (paired), added, or removed. Head cell numbers match renderNotebook.
+export function notebookChangeMap(baseNotebook, headNotebook, { maxChars = 20_000 } = {}) {
+  const cells = (nb) => (Array.isArray(nb?.cells) ? nb.cells : []).map((cell) => ({ type: cell.cell_type, source: cellSource(cell) }));
+  const a = cells(baseNotebook);
+  const b = cells(headNotebook);
+  if (a.length * b.length > MAX_DIFF_CELLS) return "Too many cells to diff; review the whole notebook as changed.";
+  const same = (x, y) => x.type === y.type && x.source === y.source;
+  const lcs = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) {
+      lcs[i][j] = same(a[i], b[j]) ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const entries = [];
+  let removed = [];
+  let added = [];
+  const flush = () => {
+    const pairs = Math.min(removed.length, added.length);
+    for (let k = 0; k < pairs; k += 1) entries.push({ kind: "modified", base: removed[k], head: added[k] });
+    for (const i of removed.slice(pairs)) entries.push({ kind: "removed", base: i });
+    for (const j of added.slice(pairs)) entries.push({ kind: "added", head: j });
+    removed = [];
+    added = [];
+  };
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && same(a[i], b[j])) {
+      flush();
+      i += 1;
+      j += 1;
+    } else if (j >= b.length || (i < a.length && lcs[i + 1][j] >= lcs[i][j + 1])) {
+      removed.push(i++);
+    } else {
+      added.push(j++);
+    }
+  }
+  flush();
+  if (entries.length === 0) return "No cell changes against the merge base.";
+
+  const block = (cell) => `~~~~${cell.type === "code" ? "python" : "markdown"}\n${truncate(cell.source, 1500)}\n~~~~`;
+  const summary = { modified: [], added: [], removed: [] };
+  for (const e of entries) summary[e.kind].push(e.kind === "removed" ? `base ${e.base + 1}` : `${e.head + 1}`);
+  const lines = [
+    `- Modified head cells: ${summary.modified.join(", ") || "none"}`,
+    `- Added head cells: ${summary.added.join(", ") || "none"}`,
+    `- Removed merge-base cells: ${summary.removed.join(", ") || "none"}`,
+    "",
+    "Head cell numbers match the rendered notebook. Added cells appear there in full.",
+  ];
+  let text = lines.join("\n");
+  for (const e of entries) {
+    let section = "";
+    if (e.kind === "modified") section = `\n\n### Cell ${e.head + 1} modified (was merge-base cell ${e.base + 1})\n\nBefore:\n\n${block(a[e.base])}`;
+    if (e.kind === "removed") section = `\n\n### Merge-base cell ${e.base + 1} removed\n\n${block(a[e.base])}`;
+    if (!section) continue;
+    if (text.length + section.length > maxChars) {
+      text += "\n\n[... remaining before-cell sources omitted to bound the review input ...]";
+      break;
+    }
+    text += section;
+  }
+  return text;
+}
+
 // Find the last JSON object in the model's reply, preferring fenced blocks.
 export function extractJson(text) {
   const candidates = [];
@@ -143,6 +221,12 @@ export function validateReview(review, targets) {
       if (!isText(recipe?.[key])) errors.push(`${at}.${key} is required`);
     }
     if (!["high", "medium", "low"].includes(recipe?.confidence)) errors.push(`${at}.confidence must be high, medium, or low`);
+    if (recipe?.assumptions !== undefined && !(Array.isArray(recipe.assumptions) && recipe.assumptions.every(isText))) {
+      errors.push(`${at}.assumptions must be an array of non-empty strings`);
+    }
+    if (recipe?.publish_override !== undefined && typeof recipe.publish_override !== "string") {
+      errors.push(`${at}.publish_override must be a string`);
+    }
     const scores = Array.isArray(recipe?.scores) ? recipe.scores : [];
     if (scores.length !== AXES.length) errors.push(`${at}.scores must have ${AXES.length} axes`);
     let sum = 0;
