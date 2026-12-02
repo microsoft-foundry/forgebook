@@ -4,7 +4,7 @@
 
 **[Publish / Publish after fixes / Revise and resubmit / Not ready]** — [one-sentence reason].
 
-Score: **[x]/100**
+Score: **[x]/105**
 
 ## Assumptions
 
@@ -24,6 +24,7 @@ Score: **[x]/100**
 | Dev-to-dev voice | /5 | |
 | Failure modes | /5 | |
 | Takeaway artifact | /5 | |
+| Learning objectives | /5 | |
 
 ## Blocking issues
 

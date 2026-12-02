@@ -6,6 +6,8 @@ When performing Copilot code review on Forgebook recipe changes, apply the cookb
 
 Review recipes as runnable lessons, not API demos. A good recipe teaches one transferable Microsoft Foundry pattern with a thesis, evidence, and a takeaway artifact the reader can reuse.
 
+For an added or materially changed recipe, include a publication verdict and the full eleven-axis scorecard (weighted total out of 105) in the review summary. Keep mechanical checks separate from editorial scoring, mark checks not run honestly, and do not claim notebook execution without running it. Make findings prescriptive: cite the changed cell or passage, explain the reader impact, and give a concrete correction. Use inline comments only for actionable issues on changed lines; do not duplicate them in the summary. Do not score unrelated site or infrastructure changes.
+
 Focus on these gates first:
 
 - Registry entries must include valid `slug`, `path`, `title`, and `authors`; optional tags must exist in `tags.yaml`.
@@ -27,7 +29,9 @@ For changed notebooks, assess:
 - Evidence: does the recipe show that the technique worked through outputs, checks, screenshots, or measurable results?
 - Failure modes: does it name common errors and recovery paths?
 - Takeaway: does the reader leave with a copyable artifact, command, helper, template, or pattern?
+- Learning objectives: are 2-4 actionable skills stated up front and mapped back in the conclusion?
 - Voice: keep prose direct, practical, and developer-to-developer; flag generic AI-sounding filler.
+- Formatting (advisory): suggest reducing competing bold emphasis, using backticks for code-like identifiers and copyable syntax rather than ordinary prose or output values, and placing links where readers need them. Avoid fixed counts or density thresholds.
 
 Use findings with clear severity:
 
