@@ -1,9 +1,6 @@
-// Pure helpers for the automated cookbook review workflow
-// (.github/workflows/cookbook-review.yml). Everything here treats pull request
-// content and model output as untrusted data: nothing is executed, and model
-// text is validated and sanitized before it reaches a PR comment.
+// Pure helpers for local cookbook reviews. PR content and model output are
+// untrusted data; nothing is executed, and output is validated and sanitized.
 
-export const MARKER = "<!-- forgebook-cookbook-review:auto -->";
 export const SCHEMA = "forgebook-cookbook-review/v1";
 export const MAX_TARGETS = 3;
 
@@ -333,7 +330,7 @@ function inlineMarkdown(text) {
   return out;
 }
 
-// Neutralize untrusted text for a PR comment: one line (no new blocks or
+// Neutralize untrusted text for inline report content: one line (no new blocks or
 // headings), no raw HTML or comments, no Markdown escapes, no table-cell
 // breaks, no notifying @mentions, bounded length.
 export function sanitize(value, max = 2000) {
@@ -365,143 +362,83 @@ function renderMechanical(target, max = 300) {
   return rows.join("\n");
 }
 
-function renderRecipe(recipe, target, ctx, level = RENDER_LEVELS[0]) {
-  const n = (max) => Math.max(40, Math.floor(max * level.scale));
-  const say = (value, max) => sanitize(value, n(max));
-  const omitted = (count, what) => (count > 0 ? [`_${count} more ${what} omitted to fit the comment limit._`] : []);
+function renderRecipe(recipe, target, ctx) {
+  const say = (value) => sanitize(value, Infinity);
+  const detail = (label, value, indent = "   ") => {
+    const text = String(value).replace(/\r\n?/g, "\n");
+    if (!text.includes("\n")) return `${indent}- ${label}: ${say(text)}`;
+    let longestFence = 2;
+    for (const match of text.matchAll(/`+/g)) longestFence = Math.max(longestFence, match[0].length);
+    const fence = "`".repeat(longestFence + 1);
+    const bodyIndent = `${indent}  `;
+    return `${indent}- ${label}:\n${bodyIndent}${fence}text\n${text.split("\n").map((line) => `${bodyIndent}${line}`).join("\n")}\n${bodyIndent}${fence}`;
+  };
   const segment = (part) => encodeURIComponent(part).replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
   const link = `https://github.com/${ctx.repo}/blob/${ctx.headSha}/${target.path.split("/").map(segment).join("/")}`;
   const lines = [
     `### [${code(target.path)}](${link})${target.slug ? ` (slug ${code(target.slug, 100)})` : ""}`,
     "",
-    `**Verdict: ${recipe.verdict}, ${recipe.total}/${TOTAL_POINTS}.** ${say(recipe.verdict_reason, 600)}`,
+    `**Verdict: ${recipe.verdict}, ${recipe.total}/${TOTAL_POINTS}.** ${say(recipe.verdict_reason)}`,
   ];
-  if (isText(recipe.publish_override)) lines.push("", `Publish override: ${say(recipe.publish_override, 600)}`);
+  if (isText(recipe.publish_override)) lines.push("", `Publish override: ${say(recipe.publish_override)}`);
   lines.push(
     "",
-    `- **Hypothesis:** ${say(recipe.hypothesis, 600)}`,
-    `- **Success criterion:** ${say(recipe.success_criterion, 600)}`,
-    `- **Confidence:** ${recipe.confidence}. ${say(recipe.confidence_reason, 600)}`,
+    `- **Hypothesis:** ${say(recipe.hypothesis)}`,
+    `- **Success criterion:** ${say(recipe.success_criterion)}`,
+    `- **Confidence:** ${recipe.confidence}. ${say(recipe.confidence_reason)}`,
   );
-  const assumptions = recipe.assumptions ?? [];
-  for (const assumption of assumptions.slice(0, level.assumptions)) lines.push(`- **Assumption:** ${say(assumption, 400)}`);
-  if (assumptions.length > level.assumptions) lines.push(`- ${omitted(assumptions.length - level.assumptions, "assumptions")[0]}`);
+  for (const assumption of recipe.assumptions ?? []) lines.push(`- **Assumption:** ${say(assumption)}`);
 
   lines.push("", "#### Required fixes", "");
   if (recipe.required_fixes.length === 0) lines.push("None found.");
-  const fixes = recipe.required_fixes.slice(0, level.fixes);
-  fixes.forEach((fix, i) => {
+  recipe.required_fixes.forEach((fix, i) => {
+    const indent = " ".repeat(String(i + 1).length + 2);
     lines.push(
-      `${i + 1}. **${fix.severity}: ${say(fix.location, 200)}.** ${say(fix.finding, 1200)}`,
-      `   - Impact: ${say(fix.impact, 800)}`,
-      `   - Fix: ${say(fix.fix, 1500)}`,
+      `${i + 1}. **${fix.severity}: ${say(fix.location)}.** ${say(fix.finding)}`,
+      `${indent}- Impact: ${say(fix.impact)}`,
+      detail("Fix", fix.fix, indent),
     );
   });
-  if (recipe.required_fixes.length > fixes.length) lines.push("", ...omitted(recipe.required_fixes.length - fixes.length, "required fixes"));
 
   lines.push("", "#### Scorecard", "", "| Axis | Score | Notes |", "|---|---:|---|");
-  for (const score of recipe.scores) lines.push(`| ${score.axis} | ${score.score}/${score.max} | ${cellText(score.notes, n(600))} |`);
+  for (const score of recipe.scores) lines.push(`| ${score.axis} | ${score.score}/${score.max} | ${cellText(score.notes, Infinity)} |`);
   lines.push(`| **Total** | **${recipe.total}/${TOTAL_POINTS}** | |`);
 
   lines.push(
     "",
     "#### Mechanical checks",
     "",
-    "Static inspection of the notebook file at the assessed head. Registry, author, and tag validation run in the **Preview PR** workflow. The notebook was not executed.",
+    "Static inspection of the notebook file at the assessed head. Registry, author, and tag validation and live execution were not run as part of this review.",
     "",
     "| Check | Result | Evidence |",
     "|---|---|---|",
-    renderMechanical(target, n(300)),
+    renderMechanical(target, Infinity),
   );
 
-  const advisory = recipe.advisory.slice(0, level.advisory);
   if (recipe.advisory.length) {
     lines.push("", "#### Advisory", "");
-    for (const note of advisory) {
-      lines.push(`- **${note.severity}: ${say(note.location, 200)}.** ${say(note.finding, 800)} ${say(note.fix, 800)}`);
-    }
-    if (recipe.advisory.length > advisory.length) {
-      if (advisory.length) lines.push("");
-      lines.push(...omitted(recipe.advisory.length - advisory.length, "advisory notes"));
+    for (const note of recipe.advisory) {
+      if (/[\r\n]/.test(note.fix)) {
+        lines.push(`- **${note.severity}: ${say(note.location)}.** ${say(note.finding)}`, detail("Fix", note.fix, "  "));
+      } else {
+        lines.push(`- **${note.severity}: ${say(note.location)}.** ${say(note.finding)} ${say(note.fix)}`);
+      }
     }
   }
-  lines.push("", `**Keep:** ${say(recipe.praise, 800)}`);
+  lines.push("", `**Keep:** ${say(recipe.praise)}`);
   return lines.join("\n");
 }
 
-function header(ctx) {
-  return [
-    MARKER,
-    `<!-- head=${ctx.headSha} -->`,
-    "## Automated cookbook review",
-    "",
-    `> [!NOTE]\n> Generated by the [Cookbook review workflow](${ctx.runUrl}) using GitHub Copilot and the canonical rubric in \`.agents/skills/cookbook-review/\` (11 axes, ${TOTAL_POINTS} points). It is advisory, read-only, and not a maintainer approval. Assessed head: \`${ctx.headSha}\`. If the pull request head differs, this report is stale.`,
-  ];
-}
-
-// GitHub rejects comment bodies over 65,536 characters. JavaScript lengths
-// count UTF-16 code units, which never undercount characters.
-export const COMMENT_LIMIT = 65000;
-
-// Progressively shorter renderings. The verdict, every score, and the first
-// required fixes survive every level; prose is abbreviated before items are
-// dropped, and advisory notes go before required fixes.
-const RENDER_LEVELS = [
-  { scale: 1, assumptions: 8, fixes: 15, advisory: 15 },
-  { scale: 0.5, assumptions: 8, fixes: 15, advisory: 5 },
-  { scale: 0.25, assumptions: 3, fixes: 10, advisory: 0 },
-  { scale: 0.1, assumptions: 0, fixes: 5, advisory: 0 },
-];
-
-function shortenedNotice(ctx) {
-  return `> [!WARNING]\n> This report was shortened to fit GitHub's comment size limit: long notes are abbreviated and lower-priority items are omitted. The complete model response is in the \`cookbook-review-response\` artifact of the [workflow run](${ctx.runUrl}), kept for 3 days.`;
-}
-
-// Last resort: keep whole lines only, so no entity, code span, link, or table
-// row is split, then drop structure that would be left without content.
-function cutAtLine(body, limit) {
-  const lines = body.split("\n");
-  const kept = [];
-  let size = 0;
-  for (const line of lines) {
-    if (size + line.length + 1 > limit) break;
-    kept.push(line);
-    size += line.length + 1;
-  }
-  const dangling = (line) => line === "" || line === "---" || /^#{1,6} /.test(line) || /^\|[-:| ]+\|$/.test(line) || /^\| (Axis|Check) \|/.test(line);
-  while (kept.length && dangling(kept[kept.length - 1])) kept.pop();
-  return kept.join("\n");
-}
-
-export function renderComment(review, targets, ctx, limit = COMMENT_LIMIT) {
+export function renderReport(review, targets, ctx) {
   const byPath = new Map(targets.map((target) => [target.path, target]));
-  const footer = `<sub>Model: ${sanitize(ctx.model || "Copilot CLI default", 80)}. Static review of PR content only; no notebook or PR code was executed. Re-run from the Actions tab with the PR number.</sub>`;
-  const build = (level, notice) => {
-    const sections = review.recipes.map((recipe) => renderRecipe(recipe, byPath.get(recipe.notebook), ctx, level));
-    return [...header(ctx), ...(notice ? ["", notice] : []), "", sections.join("\n\n---\n\n"), "", footer].join("\n");
-  };
-  const full = build(RENDER_LEVELS[0]);
-  if (full.length <= limit) return full;
-  const notice = shortenedNotice(ctx);
-  for (const level of RENDER_LEVELS.slice(1)) {
-    const body = build(level, notice);
-    if (body.length <= limit) return body;
-  }
-  const ending = `\n\n_Report cut here to fit the comment limit. See the [workflow run](${ctx.runUrl}) for the rest._`;
-  return cutAtLine(build(RENDER_LEVELS.at(-1), notice), limit - ending.length) + ending;
-}
-
-export function renderFailure(reason, ctx) {
+  const sections = review.recipes.map((recipe) => renderRecipe(recipe, byPath.get(recipe.notebook), ctx));
   return [
-    ...header(ctx),
+    "# Cookbook review",
     "",
-    `**Automatic grading failed. No score was produced for this head.** ${sanitize(reason, 1500)}`,
+    `> [!NOTE]\n> Generated locally using GitHub Copilot and the canonical rubric in \`.agents/skills/cookbook-review/\` (11 axes, ${TOTAL_POINTS} points). This advisory report is not a maintainer approval. Assessed head: \`${ctx.headSha}\`. If the pull request head differs, this report is stale.`,
     "",
-    `See the [workflow run](${ctx.runUrl}) for details, or run the cookbook-review skill manually.`,
+    sections.join("\n\n---\n\n"),
+    "",
+    "<sub>Static review of PR content only; no notebook or PR code was executed.</sub>",
   ].join("\n");
-}
-
-export function statusFor(review) {
-  const summary = review.recipes.map((recipe) => `${recipe.verdict} ${recipe.total}/${TOTAL_POINTS}`).join("; ");
-  return { state: "success", description: `Graded: ${summary}`.slice(0, 140) };
 }
