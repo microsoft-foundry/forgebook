@@ -42,6 +42,8 @@ jobs:
         run: npm ci
 
       - name: Azure login (OIDC)
+        id: azure-login
+        continue-on-error: true
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -50,11 +52,16 @@ jobs:
 
       - name: Refresh popular notebooks data from App Insights
         id: refresh-popular
+        if: steps.azure-login.outcome == 'success'
         continue-on-error: true
         working-directory: ./scripts
         env:
           APP_INSIGHTS_RESOURCE_ID: ${{ vars.APP_INSIGHTS_RESOURCE_ID }}
         run: npx tsx fetch-popular.ts
+
+      - name: Warn if Azure login failed
+        if: steps.azure-login.outcome == 'failure'
+        run: echo "::warning::Azure login failed; skipping the optional App Insights refresh and building with the committed site/src/data/popular.json fallback. Popularity rankings and view counts will remain stale until Azure authentication is restored."
 
       - name: Warn if popular data refresh failed
         if: steps.refresh-popular.outcome == 'failure'
