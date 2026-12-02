@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
 import { createServer } from "vite";
 
 const rendererPath = fileURLToPath(new URL("../src/lib/notebook.ts", import.meta.url));
@@ -61,6 +62,42 @@ test("rebuilds trusted iframes without restoring attacker-controlled attributes"
   assert.match(html, /allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"/);
   assert.match(html, /allowfullscreen/);
   assert.doesNotMatch(html, /onload|srcdoc|camera \*/i);
+});
+
+test("parses iframe elements without creating tags from removed markup", () => {
+  const html = render(
+    '<if<iframe src="https://evil.example/"></iframe>rame src="https://evil.example/" onload="alert(1)"></iframe>',
+  );
+
+  const fragment = JSDOM.fragment(html);
+  assert.equal(fragment.querySelectorAll("iframe").length, 0);
+  assert.equal(fragment.querySelector("[onload]"), null);
+});
+
+test("keeps iframe examples in code blocks as text", () => {
+  const html = render('```html\n<iframe src="https://www.youtube.com/embed/example"></iframe>\n```');
+  const fragment = JSDOM.fragment(html);
+
+  assert.equal(fragment.querySelectorAll("iframe").length, 0);
+  assert.match(fragment.querySelector("code").textContent, /<iframe src=/);
+});
+
+test("preserves distinct trusted iframes across markdown cells", () => {
+  const html = renderNotebook(
+    {
+      cells: [
+        { cell_type: "markdown", metadata: {}, source: '<iframe src="https://www.youtube.com/embed/first"></iframe>' },
+        { cell_type: "markdown", metadata: {}, source: '<iframe src="https://player.vimeo.com/video/123"></iframe>' },
+      ],
+      metadata: {},
+      nbformat: 4,
+      nbformat_minor: 5,
+    },
+    "notebooks/example.ipynb",
+    "/forgebook",
+  );
+  const sources = [...JSDOM.fragment(html).querySelectorAll("iframe")].map((frame) => frame.getAttribute("src"));
+  assert.deepEqual(sources, ["https://www.youtube.com/embed/first", "https://player.vimeo.com/video/123"]);
 });
 
 test("rewrites relative assets under the configured preview base path", () => {

@@ -48,11 +48,8 @@ const trustedIframeHosts = new Set([
   "player.vimeo.com",
 ]);
 
-function buildTrustedIframe(match: string): string | null {
-  const template = dom.window.document.createElement("template");
-  template.innerHTML = match;
-  const sourceFrame = template.content.querySelector("iframe");
-  const src = sourceFrame?.getAttribute("src");
+function buildTrustedIframe(sourceFrame: HTMLIFrameElement): string | null {
+  const src = sourceFrame.getAttribute("src");
   if (!src) return null;
 
   let url: URL;
@@ -92,35 +89,39 @@ function buildTrustedIframe(match: string): string | null {
   );
   safeFrame.setAttribute("allowfullscreen", "");
 
-  const title = sourceFrame?.getAttribute("title");
+  const title = sourceFrame.getAttribute("title");
   if (title) safeFrame.setAttribute("title", title);
 
   for (const dimension of ["width", "height"] as const) {
-    const value = sourceFrame?.getAttribute(dimension);
+    const value = sourceFrame.getAttribute(dimension);
     if (value && /^\d{1,4}$/.test(value)) safeFrame.setAttribute(dimension, value);
   }
 
   return safeFrame.outerHTML;
 }
 
-// Pre-process to preserve trusted iframes from markdown content
-function preserveIframes(text: string): { text: string; iframes: Map<string, string> } {
+// Preserve trusted iframes after Markdown has been parsed into HTML.
+function preserveIframes(html: string, startIndex: number): { html: string; iframes: Map<string, string> } {
   const iframes = new Map<string, string>();
-  let counter = 0;
+  const template = dom.window.document.createElement("template");
+  template.innerHTML = html;
+  let counter = startIndex;
 
-  // Match iframes and replace with placeholders
-  const processed = text.replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, (match) => {
-    const safeIframe = buildTrustedIframe(match);
-    if (!safeIframe) return "";
+  template.content.querySelectorAll("iframe").forEach((sourceFrame) => {
+    const safeIframe = buildTrustedIframe(sourceFrame);
+    if (!safeIframe) {
+      sourceFrame.remove();
+      return;
+    }
 
-    // Use a span with data attribute as placeholder (survives DOMPurify)
-    const placeholder = `<span data-iframe-placeholder="${counter}"></span>`;
+    const placeholder = dom.window.document.createElement("span");
+    placeholder.setAttribute("data-iframe-placeholder", String(counter));
     iframes.set(`data-iframe-placeholder="${counter}"`, safeIframe);
+    sourceFrame.replaceWith(placeholder);
     counter++;
-    return placeholder;
   });
 
-  return { text: processed, iframes };
+  return { html: template.innerHTML, iframes };
 }
 
 // Restore iframes after markdown processing and sanitization
@@ -152,13 +153,11 @@ const dom = new JSDOM("");
 let currentIframes = new Map<string, string>();
 
 nb.markdown = (text: string) => {
-  // Preserve trusted iframes before markdown parsing
-  const { text: withoutIframes, iframes } = preserveIframes(text);
-  // Store for later restoration
+  const withMath = renderMath(text);
+  const html = marked.parse(withMath) as string;
+  const { html: withoutIframes, iframes } = preserveIframes(html, currentIframes.size);
   currentIframes = new Map([...currentIframes, ...iframes]);
-  // Render math, then parse markdown
-  const withMath = renderMath(withoutIframes);
-  return marked.parse(withMath) as string;
+  return withoutIframes;
 };
 
 // Set up syntax highlighting
