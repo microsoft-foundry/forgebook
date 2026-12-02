@@ -299,6 +299,20 @@
     - intelligent-document-processing
     - forward-deployed-engineering
 
+- slug: mai-transcribe-2
+  path: notebooks/mai-transcribe-2.ipynb
+  title: "Run live and fast transcription with MAI models"
+  description: "Use MAI-Transcribe-2-Streaming for live captions and MAI-Transcribe-2 for meeting transcription, with diarization, timestamps, and phrase-list guidance."
+  date: "2026-10-29"
+  authors:
+    - github: nicholasdbrady
+  tags:
+    - models
+    - audio
+    - speech
+    - transcription
+    - mai
+
 - slug: copilot-harness-foundry-fabric-iq
   path: notebooks/copilot-harness-foundry-fabric-iq.ipynb
   title: "Build a customer brief with Copilot harness and Microsoft IQ"
