@@ -1,0 +1,219 @@
+name: Cookbook review
+
+# Automated, advisory publication-readiness review for recipe PRs. It produces the
+# same verdict + 11-axis scorecard (out of 105) as the canonical
+# .agents/skills/cookbook-review skill and keeps one bot comment per PR up to date.
+#
+# Security model (pull_request_target runs this file from the default branch):
+#   - No job checks out, installs, imports, or executes PR code. PR files are fetched
+#     through the REST API as data and handed to the model as text.
+#   - The rubric, grader prompt, and scripts come from the trusted default branch.
+#   - Each job gets only the scopes it needs. The only job that talks to the model
+#     holds nothing but copilot-requests: write, and Copilot CLI runs with read-only
+#     file tools confined to the bundle directory (no shell, write, URL, or MCP access).
+#   - Fork PRs are skipped automatically; a maintainer can grade one with a manual run
+#     after reviewing the diff.
+#   - Results are only published if the PR head is unchanged, and a failed or invalid
+#     grade posts an explicit failure instead of a score.
+#
+# The commit status forgebook/cookbook-review is informational. Do not make it a
+# required check without maintainer agreement.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+    paths:
+      - "notebooks/**"
+      - "registry.yaml"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to grade
+        required: true
+        type: number
+
+permissions: {}
+
+concurrency:
+  group: cookbook-review-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+env:
+  # Copilot CLI release used for grading. Update deliberately.
+  COPILOT_CLI_VERSION: 1.0.116-3
+  # Soft cap on AI credits per grading run (Copilot CLI minimum is 30).
+  MAX_AI_CREDITS: "100"
+
+jobs:
+  prepare:
+    if: ${{ github.event_name == 'pull_request_target' || github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    outputs:
+      mode: ${{ steps.collect.outputs.mode }}
+      pr_number: ${{ steps.collect.outputs.pr_number }}
+      head_sha: ${{ steps.collect.outputs.head_sha }}
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+
+      - name: Install script dependencies
+        working-directory: ./scripts
+        run: npm ci --ignore-scripts
+
+      - name: Collect PR content as untrusted data
+        id: collect
+        working-directory: ./scripts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          BUNDLE_DIR: ${{ runner.temp }}/bundle
+        run: node cookbook-review/cli.mjs collect
+
+      - name: Mark the commit when collection crashes
+        if: ${{ failure() && (steps.collect.outputs.head_sha || github.event.pull_request.head.sha) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.collect.outputs.head_sha || github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA"
+          -f state=error -f context=forgebook/cookbook-review
+          -f description="Collecting the PR for grading failed; no score produced"
+          -f target_url="$RUN_URL"
+
+      - name: Upload grading bundle
+        if: ${{ steps.collect.outputs.mode != 'skip' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cookbook-review-bundle
+          path: ${{ runner.temp }}/bundle
+          retention-days: 3
+
+  grade:
+    needs: prepare
+    if: ${{ needs.prepare.outputs.mode == 'grade' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      copilot-requests: write
+    steps:
+      - name: Download grading bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cookbook-review-bundle
+          path: ${{ runner.temp }}/bundle
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Install Copilot CLI
+        run: npm install -g --ignore-scripts "@github/copilot@${COPILOT_CLI_VERSION}"
+
+      - name: Grade with the cookbook-review rubric
+        working-directory: ${{ runner.temp }}/bundle
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/response"
+          copilot -p "$(cat rubric/GRADER.md)" -s \
+            --no-ask-user \
+            --no-auto-update \
+            --no-custom-instructions \
+            --disable-builtin-mcps \
+            --disallow-temp-dir \
+            --available-tools=view,glob \
+            --deny-tool=shell \
+            --deny-tool=write \
+            --deny-tool=memory \
+            --deny-tool=url \
+            --max-ai-credits="$MAX_AI_CREDITS" \
+            --usage-output-file="$RUNNER_TEMP/response/usage.json" \
+            > "$RUNNER_TEMP/response/response.txt"
+
+      - name: Upload model response
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cookbook-review-response
+          path: ${{ runner.temp }}/response
+          retention-days: 3
+          if-no-files-found: ignore
+
+  publish:
+    needs: [prepare, grade]
+    if: ${{ always() && (needs.prepare.outputs.mode == 'grade' || needs.prepare.outputs.mode == 'fail') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/cookbook-review
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Download grading bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cookbook-review-bundle
+          path: ${{ runner.temp }}/bundle
+
+      - name: Download model response
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cookbook-review-response
+          path: ${{ runner.temp }}/response
+
+      - name: Validate and publish the review
+        id: publish
+        working-directory: ./scripts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.prepare.outputs.pr_number }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          GRADE_RESULT: ${{ needs.grade.result }}
+          BUNDLE_DIR: ${{ runner.temp }}/bundle
+          RESPONSE_DIR: ${{ runner.temp }}/response
+        run: node cookbook-review/cli.mjs publish
+
+      # publish sets reported=true once it has written the final status. If it
+      # crashed first (API error, missing bundle), leave an explicit error, never pending.
+      - name: Mark the commit when publishing crashes
+        if: ${{ failure() && steps.publish.outputs.reported != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA"
+          -f state=error -f context=forgebook/cookbook-review
+          -f description="Publishing the review failed; no score produced"
+          -f target_url="$RUN_URL"

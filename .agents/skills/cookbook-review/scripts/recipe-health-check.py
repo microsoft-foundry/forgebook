@@ -126,8 +126,11 @@ def check_notebook(path: Path, slug: str | None) -> dict[str, Any]:
 
     all_text = "\n".join(source_text(cell) for cell in cells)
     asset_paths = [match.group("path") for match in LOCAL_ASSET_PATTERN.finditer(all_text)]
+    slug_dirs = (f"media/{notebook_slug}", f"data/{notebook_slug}")
     wrong_slug_assets = [
-        asset_path for asset_path in asset_paths if not asset_path.startswith(f"media/{notebook_slug}/") and not asset_path.startswith(f"data/{notebook_slug}/")
+        asset_path
+        for asset_path in asset_paths
+        if not any(asset_path.rstrip("/") == slug_dir or asset_path.startswith(f"{slug_dir}/") for slug_dir in slug_dirs)
     ]
     checks.append(
         result(

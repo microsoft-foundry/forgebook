@@ -49,6 +49,10 @@ jobs:
         working-directory: ./scripts
         run: npm run test:preview-auth
 
+      - name: Test cookbook review automation
+        working-directory: ./scripts
+        run: npm run test:cookbook-review
+
       - name: Validate deployment telemetry fallback
         working-directory: ./scripts
         run: npm run test:deploy-workflow
