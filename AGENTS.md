@@ -75,7 +75,7 @@ cd site && npm run build                      # Full build with type checking
 ### Popular Notebooks
 - `site/src/data/popular.json` is refreshed by `deploy.yml` (on every push to `main`, on the daily 06:00 UTC cron, and on manual dispatch) by querying production recipe page views via App Insights and OIDC.
 - The carousel ranks current registry recipes by trailing-30-day views while each badge displays production views since the 2026-06-02 launch.
-- The committed copy is a fallback: if the App Insights query fails, the build logs a warning and reuses the last good `popular.json` so the deploy never breaks on a transient telemetry outage.
+- The committed copy is a fallback: if Azure login fails, the optional App Insights query is skipped; if login or the query fails, the workflow logs a warning and builds with the committed `popular.json`. Popularity rankings and view counts remain stale until authentication/query access is restored. The manual `validate-popular-fetch.yml` diagnostic still fails on authentication/query errors.
 - **Never edit popular.json manually** — it gets overwritten on the next deploy.
 - Homepage shows "Most Popular" section only when ≥12 recipes exist
 

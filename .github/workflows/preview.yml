@@ -49,6 +49,10 @@ jobs:
         working-directory: ./scripts
         run: npm run test:preview-auth
 
+      - name: Validate deployment telemetry fallback
+        working-directory: ./scripts
+        run: npm run test:deploy-workflow
+
       - name: Build site for preview
         working-directory: ./site
         env:
