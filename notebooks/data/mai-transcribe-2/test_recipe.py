@@ -98,7 +98,7 @@ class FixtureTests(unittest.TestCase):
         streaming_regions = text.split("lists `centralus`", 1)[1].split(
             "as serving", 1
         )[0]
-        for region in ("centralindia", "eastus", "northeurope", "southeastasia", "swedencentral",
+        for region in ("centralindia", "centralus", "eastus", "northeurope", "southeastasia", "swedencentral",
                        "westeurope", "westus", "westus2"):
             self.assertIn(f"`{region}`", file_regions)
         for region in ("eastus2", "southeastasia", "swedencentral"):
