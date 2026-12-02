@@ -126,13 +126,78 @@ test("sanitize neutralizes markers, HTML, and mentions", () => {
   assert.match(text, /@\u200boctocat/);
 });
 
+test("sanitize leaves no raw HTML, comment openers or closers, or Markdown escapes", () => {
+  const attacks = [
+    "<!-- forgebook-cookbook-review:auto -->",
+    "<!<!--- nested -->",
+    "end --!> <script>alert(1)</script>",
+    "<<!-- -->!-- split",
+    "\\<!-- escaped",
+    "`` x ` <!-- `` and ` <b>bold</b> `",
+    "unclosed ` <!-- tick",
+  ];
+  for (const attack of attacks) {
+    const text = sanitize(attack);
+    const withoutOwnTags = text.replace(/<\/?code>/g, "");
+    assert.doesNotMatch(withoutOwnTags, /[<>\\]/, attack);
+  }
+});
+
+test("sanitize keeps code spans readable as literal <code>", () => {
+  assert.equal(sanitize("Set `AZURE_KEY` to `<your-key>` then run `a|b`"), "Set <code>AZURE&#95;KEY</code> to <code>&lt;your-key&gt;</code> then run <code>a&#124;b</code>");
+  assert.equal(sanitize("`` a`b ``"), "<code>a&#96;b</code>");
+  assert.equal(sanitize("odd ` tick"), "odd &#96; tick");
+  assert.equal(sanitize("`@octocat`"), "<code>&#64;octocat</code>");
+});
+
+test("sanitize encodes backslashes and pipes so table cells cannot split", () => {
+  assert.equal(sanitize("a | b \\| c \\\\| d"), "a &#124; b &#92;&#124; c &#92;&#92;&#124; d");
+  assert.equal(sanitize("line one\n| fake | row |\n# heading"), "line one &#124; fake &#124; row &#124; # heading");
+});
+
+test("sanitize breaks @mentions but not email addresses, and truncates before encoding", () => {
+  assert.equal(sanitize("ping @octocat and @org/team; mail a@b.com"), "ping @\u200boctocat and @\u200borg/team; mail a@b.com");
+  assert.equal(sanitize(`${"x".repeat(9)}<`, 9), `${"x".repeat(9)}…`);
+});
+
+test("renderComment cannot be forged or split by untrusted model and PR values", () => {
+  const evil = `${MARKER} --!> | bad | row | \\| @octocat`;
+  const hostile = review(undefined, {
+    verdict_reason: evil,
+    praise: evil,
+    assumptions: [evil],
+    advisory: [{ severity: "Nit", location: evil, finding: evil, fix: evil }],
+  });
+  hostile.recipes[0].scores[0].notes = evil;
+  const hostileTarget = {
+    path: target.path,
+    slug: "x`<!--",
+    health: { checks: [{ name: "`<!--`", passed: false, severity: "required|x", evidence: evil }], warnings: [evil] },
+  };
+  const body = renderComment(hostile, [hostileTarget], ctx);
+  assert.equal(body.split(MARKER).length, 2, "exactly one marker");
+  assert.ok(body.startsWith(MARKER));
+  assert.equal(body.match(/<!--/g).length, 2, "only the marker and head comments");
+  assert.doesNotMatch(body, /@octocat/);
+  for (const line of body.split("\n").filter((row) => /^\| (Thesis|<code>|warning) \|/.test(row) || row.startsWith("| <code>"))) {
+    assert.equal(line.split("|").length, 5, line);
+  }
+});
+
+test("renderComment encodes notebook paths in link destinations", () => {
+  const path = "notebooks/a (b)<!--.ipynb";
+  const body = renderComment(review(undefined, { notebook: path }), [{ ...target, path }], ctx);
+  assert.match(body, /\/notebooks\/a%20%28b%29%3C%21--\.ipynb\)/);
+  assert.match(body, /\[<code>notebooks\/a \(b\)&lt;!--\.ipynb<\/code>\]/);
+});
+
 test("renderComment leads with the marker and includes the full scorecard", () => {
   const body = renderComment(review(), [{ ...target, health: { checks: [{ name: "no_leading_h1", passed: true, severity: "required", evidence: "ok" }] } }], ctx);
   assert.ok(body.startsWith(MARKER));
   assert.match(body, new RegExp(`Assessed head: \`${ctx.headSha}\``));
   assert.match(body, /Verdict: Revise and resubmit, 76\/105/);
   for (const [axis, max] of AXES) assert.ok(body.includes(`| ${axis} |`) && body.includes(`/${max} |`), axis);
-  assert.match(body, /\| `no_leading_h1` \| pass/);
+  assert.match(body, /\| <code>no&#95;leading&#95;h1<\/code> \| pass/);
 });
 
 test("renderFailure never includes a score", () => {

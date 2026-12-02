@@ -180,20 +180,85 @@ export function validateReview(review, targets) {
   return errors;
 }
 
-// Neutralize model-controlled text before it is rendered in a PR comment:
-// no HTML comments (which could forge the report marker), no raw HTML tags,
-// no @mentions that notify people, bounded length.
-export function sanitize(value, max = 2000) {
-  let text = String(value ?? "")
-    .replace(/<!--|-->/g, "")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/(^|[^\w`])@(?=[A-Za-z0-9-])/g, "$1@\u200b");
-  if (text.length > max) text = `${text.slice(0, max)}…`;
-  return text.trim();
+// Untrusted text (model output, PR paths, registry values, health-check
+// evidence) is rendered as a single line of inline GitHub Markdown. Instead of
+// filtering bad patterns, every character that could start HTML, a comment,
+// a Markdown escape, or a table cell boundary is encoded as an HTML entity, so
+// the report marker cannot be forged and table rows cannot be split. Entities
+// are decoded by GitHub's renderer, so the reader sees the original text.
+const PROSE_ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\\": "&#92;", "|": "&#124;" };
+const LITERAL_ENTITIES = {
+  ...PROSE_ENTITIES,
+  "`": "&#96;",
+  "*": "&#42;",
+  _: "&#95;",
+  "~": "&#126;",
+  "[": "&#91;",
+  "]": "&#93;",
+  $: "&#36;",
+  "@": "&#64;",
+};
+
+const noMentions = (text) => text.replace(/(^|[^\w])@(?=[A-Za-z0-9-])/g, "$1@\u200b");
+const escapeProse = (text) => noMentions(text.replace(/[&<>\\|]/g, (ch) => PROSE_ENTITIES[ch]));
+const escapeLiteral = (text) => text.replace(/[&<>\\|`*_~[\]$@]/g, (ch) => LITERAL_ENTITIES[ch]);
+
+// Render untrusted text as literal monospace. Content is fully entity-encoded,
+// so Markdown inside it is not interpreted.
+export function code(value, max = 300) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  return `<code>${escapeLiteral(text.length > max ? `${text.slice(0, max)}…` : text)}</code>`;
 }
 
-const cellText = (value, max) => sanitize(value, max).replace(/\r?\n+/g, " ").replace(/\|/g, "\\|");
+// Keep the model's `code spans` readable: CommonMark spans (a backtick run
+// closed by a run of the same length) become <code> elements with literal
+// content; everything else is escaped prose. Unmatched backticks are literal.
+function inlineMarkdown(text) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== "`") {
+      const next = text.indexOf("`", i);
+      const end = next === -1 ? text.length : next;
+      out += escapeProse(text.slice(i, end));
+      i = end;
+      continue;
+    }
+    let n = 0;
+    while (text[i + n] === "`") n += 1;
+    let close = -1;
+    for (let j = text.indexOf("`", i + n); j !== -1; ) {
+      let m = 0;
+      while (text[j + m] === "`") m += 1;
+      if (m === n) {
+        close = j;
+        break;
+      }
+      j = text.indexOf("`", j + m);
+    }
+    if (close === -1) {
+      out += "&#96;".repeat(n);
+      i += n;
+      continue;
+    }
+    let content = text.slice(i + n, close);
+    if (content.length > 2 && content.startsWith(" ") && content.endsWith(" ") && content.trim()) content = content.slice(1, -1);
+    out += `<code>${escapeLiteral(content)}</code>`;
+    i = close + n;
+  }
+  return out;
+}
+
+// Neutralize untrusted text for a PR comment: one line (no new blocks or
+// headings), no raw HTML or comments, no Markdown escapes, no table-cell
+// breaks, no notifying @mentions, bounded length.
+export function sanitize(value, max = 2000) {
+  let text = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (text.length > max) text = `${text.slice(0, max)}…`;
+  return inlineMarkdown(text);
+}
+
+const cellText = sanitize;
 
 function renderMechanical(target) {
   const health = target.health;
@@ -201,16 +266,17 @@ function renderMechanical(target) {
     return "| Static health check | not run | Health check output unavailable |";
   }
   const rows = health.checks.map(
-    (check) => `| \`${cellText(check.name, 80)}\` | ${check.passed ? "pass" : "fail"} (${cellText(check.severity, 20)}) | ${cellText(check.evidence, 300)} |`,
+    (check) => `| ${code(check.name, 80)} | ${check.passed ? "pass" : "fail"} (${cellText(check.severity, 20)}) | ${cellText(check.evidence, 300)} |`,
   );
   for (const warning of health.warnings ?? []) rows.push(`| warning | note | ${cellText(warning, 300)} |`);
   return rows.join("\n");
 }
 
 function renderRecipe(recipe, target, ctx) {
-  const link = `https://github.com/${ctx.repo}/blob/${ctx.headSha}/${target.path}`;
+  const segment = (part) => encodeURIComponent(part).replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+  const link = `https://github.com/${ctx.repo}/blob/${ctx.headSha}/${target.path.split("/").map(segment).join("/")}`;
   const lines = [
-    `### [\`${target.path}\`](${link})${target.slug ? ` (slug \`${target.slug}\`)` : ""}`,
+    `### [${code(target.path)}](${link})${target.slug ? ` (slug ${code(target.slug, 100)})` : ""}`,
     "",
     `**Verdict: ${recipe.verdict}, ${recipe.total}/${TOTAL_POINTS}.** ${sanitize(recipe.verdict_reason, 600)}`,
   ];
