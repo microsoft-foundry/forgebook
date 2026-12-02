@@ -2,15 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AXES,
-  COMMENT_LIMIT,
-  MARKER,
   SCHEMA,
   TOTAL_POINTS,
   extractJson,
   fallbackSlug,
   notebookChangeMap,
-  renderComment,
-  renderFailure,
+  renderReport,
   renderNotebook,
   sanitize,
   selectTargets,
@@ -19,7 +16,8 @@ import {
 } from "./lib.mjs";
 
 const target = { path: "notebooks/demo.ipynb", slug: "demo" };
-const ctx = { repo: "microsoft-foundry/forgebook", headSha: "a".repeat(40), runUrl: "https://example.test/run" };
+const ctx = { repo: "microsoft-foundry/forgebook", headSha: "a".repeat(40) };
+const MARKER = "<!-- forgebook-cookbook-review:auto -->";
 
 function review(scores = [12, 8, 7, 8, 13, 10, 7, 4, 2, 4, 1], overrides = {}) {
   const total = scores.reduce((sum, score) => sum + score, 0);
@@ -159,14 +157,14 @@ test("validateReview rejects wrong totals, verdicts, axes, and coverage", () => 
   assert.match(validateReview(review(), [{ path: "notebooks/other.ipynb" }]).join("\n"), /recipes must cover exactly/);
 });
 
-test("validateReview rejects non-array assumptions so publish cannot crash on them", () => {
+test("validateReview rejects non-array assumptions so rendering cannot crash on them", () => {
   for (const assumptions of [{}, "text", [1], [""]]) {
     assert.match(validateReview(review(undefined, { assumptions }), [target]).join("\n"), /assumptions must be an array of non-empty strings/);
   }
   const omitted = review();
   delete omitted.recipes[0].assumptions;
   assert.deepEqual(validateReview(omitted, [target]), []);
-  assert.doesNotThrow(() => renderComment(omitted, [target], ctx));
+  assert.doesNotThrow(() => renderReport(omitted, [target], ctx));
 });
 
 test("validateReview allows a lower verdict only through the publish override", () => {
@@ -215,7 +213,7 @@ test("sanitize breaks @mentions but not email addresses, and truncates before en
   assert.equal(sanitize(`${"x".repeat(9)}<`, 9), `${"x".repeat(9)}…`);
 });
 
-test("renderComment cannot be forged or split by untrusted model and PR values", () => {
+test("renderReport cannot be forged or split by untrusted model and PR values", () => {
   const evil = `${MARKER} --!> | bad | row | \\| @octocat`;
   const hostile = review(undefined, {
     verdict_reason: evil,
@@ -229,99 +227,61 @@ test("renderComment cannot be forged or split by untrusted model and PR values",
     slug: "x`<!--",
     health: { checks: [{ name: "`<!--`", passed: false, severity: "required|x", evidence: evil }], warnings: [evil] },
   };
-  const body = renderComment(hostile, [hostileTarget], ctx);
-  assert.equal(body.split(MARKER).length, 2, "exactly one marker");
-  assert.ok(body.startsWith(MARKER));
-  assert.equal(body.match(/<!--/g).length, 2, "only the marker and head comments");
+  const body = renderReport(hostile, [hostileTarget], ctx);
+  assert.ok(body.startsWith("# Cookbook review"));
+  assert.doesNotMatch(body, /<!--/);
   assert.doesNotMatch(body, /@octocat/);
   for (const line of body.split("\n").filter((row) => /^\| (Thesis|<code>|warning) \|/.test(row) || row.startsWith("| <code>"))) {
     assert.equal(line.split("|").length, 5, line);
   }
 });
 
-test("renderComment encodes notebook paths in link destinations", () => {
+test("renderReport encodes notebook paths in link destinations", () => {
   const path = "notebooks/a (b)<!--.ipynb";
-  const body = renderComment(review(undefined, { notebook: path }), [{ ...target, path }], ctx);
+  const body = renderReport(review(undefined, { notebook: path }), [{ ...target, path }], ctx);
   assert.match(body, /\/notebooks\/a%20%28b%29%3C%21--\.ipynb\)/);
   assert.match(body, /\[<code>notebooks\/a \(b\)&lt;!--\.ipynb<\/code>\]/);
 });
 
-test("renderComment leads with the marker and includes the full scorecard", () => {
-  const body = renderComment(review(), [{ ...target, health: { checks: [{ name: "no_leading_h1", passed: true, severity: "required", evidence: "ok" }] } }], ctx);
-  assert.ok(body.startsWith(MARKER));
+test("renderReport identifies the assessed head and includes the full scorecard", () => {
+  const body = renderReport(review(), [{ ...target, health: { checks: [{ name: "no_leading_h1", passed: true, severity: "required", evidence: "ok" }] } }], ctx);
+  assert.ok(body.startsWith("# Cookbook review"));
   assert.match(body, new RegExp(`Assessed head: \`${ctx.headSha}\``));
   assert.match(body, /Verdict: Revise and resubmit, 76\/105/);
   for (const [axis, max] of AXES) assert.ok(body.includes(`| ${axis} |`) && body.includes(`/${max} |`), axis);
   assert.match(body, /\| <code>no&#95;leading&#95;h1<\/code> \| pass/);
+  assert.doesNotMatch(body, /workflow run|Actions tab/);
 });
 
-function assertWellFormed(body) {
-  assert.ok(body.startsWith(MARKER));
-  assert.equal(body.split(MARKER).length, 2, "exactly one marker");
-  assert.doesNotMatch(body, /&#?[0-9a-z]*$/m, "no entity is split at a line end");
-  assert.doesNotMatch(body, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/, "no split surrogate pair");
-  const lines = body.split("\n");
-  lines.forEach((line, i) => {
-    if (/^\|[-:|]+\|$/.test(line)) assert.match(lines[i - 1], /^\| (Axis|Check) \|/, "separator follows its header");
-    if (/^\| (Axis|Check) \|/.test(line)) assert.match(lines[i + 1] ?? "", /^\|[-:|]+\|$/, "header has its separator");
-    if (line.startsWith("| ")) assert.equal(line.split("|").length, 5, line);
+test("renderReport keeps all local findings without a GitHub comment-size limit", () => {
+  const long = "x".repeat(2200);
+  const many = review(undefined, {
+    assumptions: Array.from({ length: 9 }, (_, i) => `assumption ${i}`),
+    required_fixes: Array.from({ length: 16 }, (_, i) => ({
+      severity: "Required", location: `Cell ${i}`, finding: long, impact: "Impact", fix: `Fix ${i}`,
+    })),
+    advisory: Array.from({ length: 16 }, (_, i) => ({
+      severity: "Nit", location: `Cell ${i}`, finding: "Finding", fix: `Advisory ${i}`,
+    })),
   });
-  assert.doesNotMatch(lines.at(-1), /^(#{1,6} |\| (Axis|Check) \||\|[-:|]+\|$)/, "does not end on a heading or bare table header");
-}
-
-function hugeReview(recipes = 3) {
-  const big = (label) => `${label} ${"pipe | and <tag> @user 🎉 ".repeat(400)}`;
-  const one = review(undefined, {
-    verdict_reason: big("reason"),
-    hypothesis: big("hypothesis"),
-    assumptions: Array.from({ length: 8 }, (_, i) => big(`assumption ${i}`)),
-    required_fixes: Array.from({ length: 15 }, (_, i) => ({ severity: "Required", location: big(`loc ${i}`), finding: big("finding"), impact: big("impact"), fix: big("fix") })),
-    advisory: Array.from({ length: 15 }, (_, i) => ({ severity: "Nit", location: `Cell ${i}`, finding: big("advisory finding"), fix: big("advisory fix") })),
-  }).recipes[0];
-  one.scores.forEach((score) => (score.notes = big("notes")));
-  const paths = Array.from({ length: recipes }, (_, i) => `notebooks/demo-${i}.ipynb`);
-  return { review: { schema: SCHEMA, recipes: paths.map((notebook) => ({ ...one, notebook })) }, targets: paths.map((path) => ({ path, slug: "demo" })) };
-}
-
-test("renderComment leaves reports under the limit untouched", () => {
-  const body = renderComment(review(), [target], ctx);
-  assert.doesNotMatch(body, /shortened|cut here|omitted/);
-  assert.match(body, /Stale text\./);
+  const body = renderReport(many, [target], ctx);
+  assert.match(body, /assumption 8/);
+  assert.match(body, /Fix 15/);
+  assert.match(body, /Advisory 15/);
+  assert.match(body, /10\. \*\*Required: Cell 9\.\*\*.*\n {4}- Impact: Impact\n {4}- Fix: Fix 9/);
+  assert.ok(body.includes(long));
 });
 
-test("renderComment shortens oversized reports on logical boundaries with a notice", () => {
-  const { review: huge, targets } = hugeReview();
-  const body = renderComment(huge, targets, ctx);
-  assert.ok(body.length <= COMMENT_LIMIT, String(body.length));
-  assertWellFormed(body);
-  assert.match(body, /> \[!WARNING\]\n> This report was shortened/);
-  assert.match(body, /cookbook-review-response/);
-  assert.equal(body.match(/\*\*Verdict: /g).length, 3, "every recipe keeps its verdict");
-  assert.equal(body.match(/\| \*\*Total\*\* \|/g).length, 3, "every recipe keeps its scorecard");
-  for (const [axis] of AXES) assert.equal(body.split(`| ${axis} |`).length, 4, axis);
-  assert.match(body, /more (advisory notes|required fixes) omitted to fit the comment limit/);
-  assert.doesNotMatch(body, /cut here/);
-});
-
-test("renderComment cuts at a whole line, never mid-structure, when shortening is not enough", () => {
-  const { review: huge, targets } = hugeReview(1);
-  for (const limit of [2500, 3000, 3500, 4000]) {
-    const body = renderComment(huge, targets, ctx, limit);
-    assert.ok(body.length <= limit, `${body.length} > ${limit}`);
-    assertWellFormed(body.slice(0, body.lastIndexOf("\n\n_Report cut here")));
-    assert.match(body, /> \[!WARNING\]/);
-    assert.match(body, /_Report cut here to fit the comment limit\. See the \[workflow run\]\(https:\/\/example\.test\/run\) for the rest\._$/);
-  }
+test("renderReport preserves multiline fixes as inert, copyable text", () => {
+  const fix = "  Run:\n```python\nprint('hello')\n```\n<!-- untrusted --> @octocat";
+  const data = review(undefined, {
+    required_fixes: [{ severity: "Required", location: "Cell 1", finding: "Bad example", impact: "Cannot run", fix }],
+  });
+  const body = renderReport(data, [target], ctx);
+  assert.ok(body.includes("   - Fix:\n     ````text\n       Run:\n     ```python\n     print('hello')\n     ```\n     <!-- untrusted --> @octocat\n     ````"));
 });
 
 test("sanitize shortens at a word boundary and never splits a surrogate pair", () => {
   assert.equal(sanitize("alpha beta gamma delta", 18), "alpha beta gamma…");
   assert.equal(sanitize(`${"x".repeat(8)}🎉🎉`, 9), `${"x".repeat(8)}…`);
-});
-
-test("renderFailure never includes a score", () => {
-  const body = renderFailure("Model response failed validation.", ctx);
-  assert.ok(body.startsWith(MARKER));
-  assert.match(body, /No score was produced/);
-  assert.doesNotMatch(body, /\/105/);
 });

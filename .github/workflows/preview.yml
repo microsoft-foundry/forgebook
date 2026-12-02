@@ -49,7 +49,7 @@ jobs:
         working-directory: ./scripts
         run: npm run test:preview-auth
 
-      - name: Test cookbook review automation
+      - name: Test local cookbook reviewer
         working-directory: ./scripts
         run: npm run test:cookbook-review
 
