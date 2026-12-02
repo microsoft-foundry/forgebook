@@ -40,39 +40,88 @@ function renderMath(text: string): string {
   return text;
 }
 
-// Trusted video embed domains for iframe allowlisting
-const trustedDomains = [
+const trustedIframeHosts = new Set([
   "youtube.com",
   "www.youtube.com",
   "youtube-nocookie.com",
   "www.youtube-nocookie.com",
   "player.vimeo.com",
-];
+]);
 
-// Pre-process to preserve trusted iframes from markdown content
-function preserveIframes(text: string): { text: string; iframes: Map<string, string> } {
+function buildTrustedIframe(sourceFrame: HTMLIFrameElement): string | null {
+  const src = sourceFrame.getAttribute("src");
+  if (!src) return null;
+
+  let url: URL;
+  try {
+    url = new URL(src);
+  } catch {
+    return null;
+  }
+
+  const isYouTube = [
+    "youtube.com",
+    "www.youtube.com",
+    "youtube-nocookie.com",
+    "www.youtube-nocookie.com",
+  ].includes(url.hostname);
+  const validEmbedPath = isYouTube
+    ? /^\/embed\/[^/]+/.test(url.pathname)
+    : url.hostname === "player.vimeo.com" && /^\/video\/\d+/.test(url.pathname);
+
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    !trustedIframeHosts.has(url.hostname) ||
+    !validEmbedPath
+  ) {
+    return null;
+  }
+
+  const safeFrame = dom.window.document.createElement("iframe");
+  safeFrame.setAttribute("src", url.href);
+  safeFrame.setAttribute("loading", "lazy");
+  safeFrame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+  safeFrame.setAttribute(
+    "allow",
+    "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share",
+  );
+  safeFrame.setAttribute("allowfullscreen", "");
+
+  const title = sourceFrame.getAttribute("title");
+  if (title) safeFrame.setAttribute("title", title);
+
+  for (const dimension of ["width", "height"] as const) {
+    const value = sourceFrame.getAttribute(dimension);
+    if (value && /^\d{1,4}$/.test(value)) safeFrame.setAttribute(dimension, value);
+  }
+
+  return safeFrame.outerHTML;
+}
+
+// Preserve trusted iframes after Markdown has been parsed into HTML.
+function preserveIframes(html: string, startIndex: number): { html: string; iframes: Map<string, string> } {
   const iframes = new Map<string, string>();
-  let counter = 0;
-  
-  // Match iframes and replace with placeholders
-  const processed = text.replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, (match) => {
-    // Only preserve if from trusted domain
-    const srcMatch = match.match(/src=["']([^"']+)["']/i);
-    if (srcMatch) {
-      const src = srcMatch[1];
-      const isAllowed = trustedDomains.some((domain) => src.includes(domain));
-      if (isAllowed) {
-        // Use a span with data attribute as placeholder (survives DOMPurify)
-        const placeholder = `<span data-iframe-placeholder="${counter}"></span>`;
-        iframes.set(`data-iframe-placeholder="${counter}"`, match);
-        counter++;
-        return placeholder;
-      }
+  const template = dom.window.document.createElement("template");
+  template.innerHTML = html;
+  let counter = startIndex;
+
+  template.content.querySelectorAll("iframe").forEach((sourceFrame) => {
+    const safeIframe = buildTrustedIframe(sourceFrame);
+    if (!safeIframe) {
+      sourceFrame.remove();
+      return;
     }
-    return ''; // Remove untrusted iframes
+
+    const placeholder = dom.window.document.createElement("span");
+    placeholder.setAttribute("data-iframe-placeholder", String(counter));
+    iframes.set(`data-iframe-placeholder="${counter}"`, safeIframe);
+    sourceFrame.replaceWith(placeholder);
+    counter++;
   });
-  
-  return { text: processed, iframes };
+
+  return { html: template.innerHTML, iframes };
 }
 
 // Restore iframes after markdown processing and sanitization
@@ -104,13 +153,11 @@ const dom = new JSDOM("");
 let currentIframes = new Map<string, string>();
 
 nb.markdown = (text: string) => {
-  // Preserve trusted iframes before markdown parsing
-  const { text: withoutIframes, iframes } = preserveIframes(text);
-  // Store for later restoration
+  const withMath = renderMath(text);
+  const html = marked.parse(withMath) as string;
+  const { html: withoutIframes, iframes } = preserveIframes(html, currentIframes.size);
   currentIframes = new Map([...currentIframes, ...iframes]);
-  // Render math, then parse markdown
-  const withMath = renderMath(withoutIframes);
-  return marked.parse(withMath) as string;
+  return withoutIframes;
 };
 
 // Set up syntax highlighting

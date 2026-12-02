@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
+import { sitePath } from "./site-path";
 
-const NOTEBOOK = "/forgebook/notebook/sora-video-generation-rest-api";
+const NOTEBOOK = sitePath("/notebook/sora-video-generation-rest-api/");
 
 test.describe("Notebook Callouts", () => {
   test("portable Tip blockquote renders as a styled callout", async ({ page }) => {
