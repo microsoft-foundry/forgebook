@@ -54,8 +54,8 @@ class FixtureTests(unittest.TestCase):
     def test_notebook_cleanup_handles_skipped_app_and_close_failure(self):
         for launch_app in (False, True):
             with self.subTest(launch_app=launch_app):
-                credential, session_files = Mock(), Mock()
-                namespace = {"credential": credential, "session_files": session_files}
+                session_files = Mock()
+                namespace = {"session_files": session_files}
                 if launch_app:
                     namespace["demo"] = Mock()
                     namespace["demo"].close.side_effect = RuntimeError("App close failed")
@@ -65,7 +65,6 @@ class FixtureTests(unittest.TestCase):
                             exec(CELLS["cleanup"], namespace)
                     else:
                         exec(CELLS["cleanup"], namespace)
-                credential.close.assert_called_once()
                 session_files.cleanup.assert_called_once()
 
     def test_notebook_schema_and_python_syntax(self):
@@ -82,7 +81,8 @@ class FixtureTests(unittest.TestCase):
     def test_notebook_keeps_file_lesson_and_optional_streaming_separate(self):
         text = "\n".join(cell.source for cell in NOTEBOOK.cells)
         self.assertIn("MAI_ENDPOINT", text)
-        self.assertIn("Cognitive Services Speech User", text)
+        self.assertIn("MAI_API_KEY", text)
+        self.assertNotIn("DefaultAzureCredential", text)
         self.assertIn("MAI-Transcribe-2-Streaming", text)
         self.assertIn("public preview", text)
         self.assertLess(text.index("def transcribe(definition)"), text.index("def streaming_session"))
@@ -130,17 +130,16 @@ class FixtureTests(unittest.TestCase):
         response = Mock(status_code=200)
         response.json.return_value = {"combinedPhrases": [{"text": "A test"}]}
         post = Mock(return_value=response)
-        credential = Mock()
-        credential.get_token.return_value = SimpleNamespace(token="test-token")
         namespace = {
             "os": os,
             "urlsplit": urlsplit,
             "json": json,
             "requests": SimpleNamespace(post=post),
-            "DefaultAzureCredential": lambda: credential,
             "AUDIO": TEST_AUDIO,
         }
-        with patch.dict(os.environ, {"MAI_ENDPOINT": "https://example.services.ai.azure.com"}):
+        with patch.dict(
+            os.environ, {"MAI_ENDPOINT": "https://example.services.ai.azure.com", "MAI_API_KEY": " test-key "}
+        ):
             exec(CELLS["request-helper"], namespace)
         definition = {
             "enhancedMode": {
@@ -155,7 +154,7 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(args[0], "https://example.services.ai.azure.com/speechtotext/transcriptions:transcribe")
         self.assertEqual(kwargs["params"], {"api-version": "2025-10-15"})
         self.assertEqual(json.loads(kwargs["data"]["definition"]), definition)
-        self.assertEqual(kwargs["headers"], {"Authorization": "Bearer test-token"})
+        self.assertEqual(kwargs["headers"], {"Ocp-Apim-Subscription-Key": "test-key"})
         self.assertFalse(kwargs["allow_redirects"])
         response.status_code = 302
         with self.assertRaisesRegex(RuntimeError, "unexpected redirect"):
@@ -247,8 +246,6 @@ class FixtureTests(unittest.TestCase):
             opened.update(url=url, headers=additional_headers)
             return FakeConnection()
 
-        credential = Mock()
-        credential.get_token.return_value = SimpleNamespace(token="test-token")
         namespace = {
             "json": json,
             "os": os,
@@ -256,12 +253,12 @@ class FixtureTests(unittest.TestCase):
             "urlsplit": urlsplit,
             "AUDIO": TEST_AUDIO,
             "ENDPOINT": "https://example.services.ai.azure.com",
-            "credential": credential,
+            "API_KEY": "file-key",
         }
         with (
             patch("websockets.asyncio.client.connect", fake_connect),
             patch("asyncio.sleep", AsyncMock()),
-            patch.dict(os.environ, {}, clear=False),
+            patch.dict(os.environ, {"MAI_STREAMING_API_KEY": "stream-key"}, clear=False),
             redirect_stdout(StringIO()),
         ):
             os.environ.pop("MAI_STREAMING_ENDPOINT", None)
@@ -270,7 +267,7 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(captions, [("", "Q2."), ("", "Q3 budget."), ("Q3", " budget.")])
         self.assertEqual(final, "Q3 budget.")
         self.assertEqual(opened["url"], "wss://example.services.ai.azure.com/mai/v1/realtime?intent=transcription")
-        self.assertEqual(opened["headers"], {"Authorization": "Bearer test-token"})
+        self.assertEqual(opened["headers"], {"api-key": "stream-key"})
         self.assertEqual(sent[0]["session"]["audio"]["input"]["transcription"], {"model": "deployment"})
         self.assertEqual({message["type"] for message in sent[1:-1]}, {"input_audio_buffer.append"})
         self.assertEqual(sent[-1], {"type": "input_audio_buffer.commit"})
