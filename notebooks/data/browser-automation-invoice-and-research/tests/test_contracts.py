@@ -118,6 +118,20 @@ def test_research_date_rejection(marker):
         verify_site(result, SOURCES[0], date(2026, 9, 1))
 
 
+@pytest.mark.parametrize("value", ["20260915", "2026-02-30", "November 2026", "2026-9-15"])
+def test_research_contract_rejects_noncanonical_dates(value):
+    result = SiteResult(
+        site="Learn", url=SOURCES[0], limitations=[],
+        findings=[Finding(
+            title="Change", published_or_updated=value, url=SOURCES[0] + "example",
+            observed_change="Observed", why_it_matters="Reason", evidence_quote="Quote",
+            date_evidence_quote=None,
+        )],
+    )
+    with pytest.raises(ValueError, match="valid YYYY-MM-DD or date_not_verified"):
+        verify_site(result, SOURCES[0], date(2026, 9, 1))
+
+
 def test_page_state_readback(values):
     invoice = Invoice.model_validate(values)
     fields = {key: str(value) for key, value in invoice.model_dump(mode="json").items()}

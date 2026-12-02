@@ -1,9 +1,13 @@
 from datetime import date, datetime
 import json
 import re
+from urllib.parse import urlsplit
 from pydantic import ValidationError
 
-from .contracts import Invoice, PageState, ProbeResult, SiteResult, allowed_url, verify_page_state
+from .contracts import (
+    Invoice, PageState, ProbeResult, SiteResult, allowed_url, parse_research_date,
+    verify_page_state,
+)
 from .browser_evidence import browser_observations, WORKSPACE_MCP_LABEL, WORKSPACE_READ_TOOLS
 
 
@@ -99,8 +103,12 @@ def verify_research_evidence(result: SiteResult, evidence: list[dict],
             _snapshot_contains_quote(quote, item.output) for item in matching_observations
         ):
             raise ValueError("Research date lacks its excerpt in the same direct-page snapshot")
-        published = date.fromisoformat(finding.published_or_updated)
-        if published not in publication_dates(quote):
+        published = parse_research_date(finding.published_or_updated)
+        if published is None:
+            raise ValueError("Research date must be a valid YYYY-MM-DD or date_not_verified")
+        if published not in publication_dates(
+            quote, allow_us_numeric=urlsplit(finding.url).hostname == "learn.microsoft.com"
+        ):
             raise ValueError("Research date differs from the observed publication/update date")
     if not result.findings:
         quote = result.limitation_evidence_quote
@@ -108,7 +116,9 @@ def verify_research_evidence(result: SiteResult, evidence: list[dict],
             item.current_url == result.url and _snapshot_contains_quote(quote, item.output)
             for item in observations
         ):
-            raise ValueError("Empty research result lacks an observed limitation quote")
+            raise ValueError(
+                "Empty research result URL must match the snapshot containing its limitation quote"
+            )
 
 
 def _snapshot_contains_quote(quote: str, snapshot: str) -> bool:
@@ -142,18 +152,20 @@ def verified_snapshots(evidence: list[dict], source: str, *, exact: bool = False
     return snapshots
 
 
-def publication_dates(quote: str) -> set[date]:
+def publication_dates(quote: str, *, allow_us_numeric: bool = False) -> set[date]:
+    numeric = r"|[0-9]{2}/[0-9]{2}/[0-9]{4}(?![0-9/])" if allow_us_numeric else ""
     matches = re.finditer(
         r"\b(?:published|updated|released|publication\s+date|release\s+date)"
         r"\s*(?:on\s+)?[:\-]?\s*"
         r"(\d{4}-\d{2}-\d{2}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}"
-        r"|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})\b",
+        r"|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}" + numeric + r")\b",
         quote, re.IGNORECASE,
     )
     dates = set()
     for match in matches:
         for format in ("%Y-%m-%d", "%B %d, %Y", "%b %d, %Y",
-                       "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y"):
+                       "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y",
+                       "%m/%d/%Y"):
             try:
                 dates.add(datetime.strptime(match[1], format).date())
                 break

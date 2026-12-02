@@ -87,6 +87,15 @@ SOURCES = (
 )
 
 
+def parse_research_date(value: str) -> date | None:
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
 def validate_invoice(invoice: Invoice) -> Validation:
     if invoice.due_date < invoice.invoice_date:
         raise ValueError("Due date precedes invoice date; browser access blocked")
@@ -156,7 +165,9 @@ def verify_site(result: SiteResult, source: str, since: date) -> None:
         if not allowed_url(finding.url, source):
             raise ValueError("Finding URL is off-scope")
         if finding.published_or_updated != "date_not_verified":
-            published = date.fromisoformat(finding.published_or_updated)
+            published = parse_research_date(finding.published_or_updated)
+            if published is None:
+                raise ValueError("Research date must be a valid YYYY-MM-DD or date_not_verified")
             if not since <= published <= date.today():
                 raise ValueError("Finding is outside the research date window")
         elif not result.limitations:

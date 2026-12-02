@@ -21,7 +21,9 @@ from bat_recipe.evidence import (
     verify_invoice_evidence, verify_probe, verify_research_evidence, verify_workspace_sessions,
     verify_navigation_scope,
 )
-from bat_recipe.workflows import draft_invoice, research_all
+from bat_recipe.workflows import (
+    draft_invoice, merge_research, normalize_research_dates, research_all, research_task,
+)
 from bat_recipe.runner import (
     RequestBudget, Runner, ServiceResponseError, correlation_headers, reconcile_tool_items,
     verify_browser_outputs,
@@ -408,6 +410,55 @@ def test_research_date_is_supported_by_direct_page_excerpt(dated_research, state
     ]), source=SOURCES[0])
 
 
+def test_learn_labeled_numeric_date_is_supported(dated_research):
+    finding = dated_research.findings[0]
+    finding.date_evidence_quote = "Last updated on 09/15/2026"
+    verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+        (SOURCES[0], "Research index"),
+        (finding.url, f"{finding.evidence_quote}\n{finding.date_evidence_quote}"),
+    ]), source=SOURCES[0])
+
+
+@pytest.mark.parametrize("statement", [
+    "Updated: 09/31/2026", "Updated: 9/15/2026", "Updated: 09/15/2026/01",
+    "Conference starts 09/15/2026",
+])
+def test_learn_rejects_invalid_or_unlabeled_numeric_date(dated_research, statement):
+    finding = dated_research.findings[0]
+    finding.date_evidence_quote = statement
+    with pytest.raises(ValueError, match="Research date"):
+        verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+            (SOURCES[0], "Research index"),
+            (finding.url, f"{finding.evidence_quote}\n{statement}"),
+        ]), source=SOURCES[0])
+
+
+@pytest.mark.parametrize("source", [SOURCES[1], SOURCES[2]])
+def test_numeric_date_is_not_accepted_for_other_sources(dated_research, source):
+    dated_research.url = source
+    finding = dated_research.findings[0]
+    finding.url = source + "example"
+    finding.date_evidence_quote = "Updated: 09/15/2026"
+    with pytest.raises(ValueError, match="Research date"):
+        verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+            (source, "Research index"),
+            (finding.url, f"{finding.evidence_quote}\n{finding.date_evidence_quote}"),
+        ]), source=source)
+
+
+@pytest.mark.parametrize("value", [
+    "November 2026", "2026-02-30", "20260915", "2026-9-15", "",
+])
+def test_invalid_model_dates_become_explicitly_unverified(dated_research, value):
+    dated_research.findings[0].published_or_updated = value
+    normalized = normalize_research_dates(dated_research)
+    assert normalized.findings[0].published_or_updated == "date_not_verified"
+    assert normalized.findings[0].date_evidence_quote is None
+    assert any("not verified" in item for item in normalized.limitations)
+    assert dated_research.findings[0].published_or_updated == value
+    assert dated_research.findings[0].date_evidence_quote == "Updated: 2026-09-15"
+
+
 @pytest.mark.parametrize("statement,observed", [
     (None, ""),
     ("Updated: 2026-09-15", ""),
@@ -449,6 +500,31 @@ def test_empty_research_requires_source_quote_and_observed_url():
     verify_research_evidence(result, workspace_evidence(snapshots=[
         (SOURCES[0], "No matching updates are listed on this page."),
     ]), source=SOURCES[0])
+
+
+def test_empty_research_quote_must_be_on_reported_page():
+    source = SOURCES[2]
+    page = source + "example-repository"
+    result = SiteResult(
+        site="GitHub", url=source, findings=[],
+        limitations=["No supported change was found."],
+        limitation_evidence_quote="No releases were listed.",
+    )
+    evidence = workspace_evidence(snapshots=[
+        (source, "Organization index"),
+        (page, "No releases were listed."),
+    ])
+    with pytest.raises(ValueError, match="URL must match.*limitation quote"):
+        verify_research_evidence(result, evidence, source=source)
+    result.url = page
+    verify_research_evidence(result, evidence, source=source)
+
+
+def test_research_prompt_binds_no_findings_quote_to_result_url():
+    prompt = research_task(SOURCES[2], date(2025, 1, 1))
+    assert "url to the browser-observed URL of the exact snapshot" in prompt
+    assert "MM/DD/YYYY" not in prompt
+    assert "MM/DD/YYYY" in research_task(SOURCES[0], date(2025, 1, 1))
 
 
 def test_snapshot_url_cannot_be_inferred_from_page_text_or_navigation():
@@ -536,10 +612,80 @@ def test_undated_research_is_not_logged_as_verified_in_window():
     results = asyncio.run(research_all(runner, date(2026, 9, 1)))
     assert len(results) == 3
     for call in runner.write.call_args_list:
+        if not call.args[0].endswith("-verification"):
+            continue
         proof = call.args[1]
         assert proof["status"] == "no_verified_findings"
         assert proof["publication_dates_verified"] is False
         assert proof["limitations"]
+
+
+def test_three_source_research_and_synthesis_preserves_verified_results():
+    since = date(2025, 1, 1)
+    raw_results = [
+        SiteResult.model_validate({
+            "site": "Learn", "url": SOURCES[0], "limitations": [],
+            "findings": [{
+                "title": "Learn change", "published_or_updated": "2025-03-19",
+                "url": SOURCES[0] + "example", "observed_change": "A change",
+                "why_it_matters": "Reason", "evidence_quote": "Learn feature text",
+                "date_evidence_quote": "Last updated on 03/19/2025",
+            }],
+        }),
+        SiteResult.model_validate({
+            "site": "Updates", "url": SOURCES[1], "limitations": [],
+            "findings": [{
+                "title": "Update", "published_or_updated": "October 2025",
+                "url": SOURCES[1] + "example", "observed_change": "An update",
+                "why_it_matters": "Reason", "evidence_quote": "Update feature text",
+                "date_evidence_quote": "Updated: October 2025",
+            }],
+        }),
+        SiteResult(
+            site="GitHub", url=SOURCES[2] + "example-repository", findings=[],
+            limitations=["No supported change was found."],
+            limitation_evidence_quote="No releases were listed.",
+        ),
+    ]
+    snapshots = [
+        [(SOURCES[0], "Index"), (SOURCES[0] + "example",
+                                 "Learn feature text\nLast updated on 03/19/2025")],
+        [(SOURCES[1], "Index"), (SOURCES[1] + "example",
+                                 "Update feature text\nUpdated: October 2025")],
+        [(SOURCES[2], "Index"), (SOURCES[2] + "example-repository",
+                                 "No releases were listed.")],
+    ]
+    runner = SimpleNamespace(write=Mock(), request=Mock())
+
+    def browser_task(case, task, model):
+        index = int(case.rsplit("-", 1)[1])
+        runner.write(case, raw_results[index].model_dump(mode="json"))
+        return raw_results[index], workspace_evidence(snapshots=snapshots[index])
+
+    runner.browser_task = browser_task
+    results = asyncio.run(research_all(runner, since))
+    assert results[0].findings[0].published_or_updated == "2025-03-19"
+    assert results[1].findings[0].published_or_updated == "date_not_verified"
+    assert results[1].findings[0].date_evidence_quote is None
+    assert results[1].limitations
+    assert raw_results[1].findings[0].published_or_updated == "October 2025"
+    artifacts = {call.args[0]: call.args[1] for call in runner.write.call_args_list}
+    assert artifacts["research-1"]["findings"][0]["published_or_updated"] == "October 2025"
+    assert artifacts["research-1-verified-result"]["findings"][0]["published_or_updated"] == (
+        "date_not_verified"
+    )
+    assert artifacts["research-1-verification"]["status"] == "no_verified_findings"
+
+    runner.request.return_value = ({
+        "research_topic": "Synthetic test", "research_window_start": since.isoformat(),
+        "sources": [result.model_dump(mode="json") for result in results],
+        "cross_site_summary": [], "limitations": results[1].limitations,
+    }, [])
+    report = merge_research(runner, results, since)
+    assert report.sources == results
+    assert report.research_window_start == since
+    synthesis_input = runner.request.call_args.kwargs["input"].split("\n", 1)[1]
+    assert json.loads(synthesis_input) == [result.model_dump(mode="json") for result in results]
 
 
 @pytest.mark.parametrize("start", [

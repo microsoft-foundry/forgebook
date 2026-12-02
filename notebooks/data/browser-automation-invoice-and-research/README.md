@@ -130,14 +130,19 @@ navigation argument, agent claim, or text found on the page.
 The verifier compares its date with `published_or_updated`. It accepts labeled
 Published, Updated, or Released statements using ISO `YYYY-MM-DD` or an English
 month name with day and four-digit year, such as `Updated: September 15, 2026`.
+For Microsoft Learn only, labeled `MM/DD/YYYY` statements are also supported;
+`published_or_updated` must still use `YYYY-MM-DD`.
 Unrelated event dates or dates from another observation are not proof.
-Unsupported or ambiguous date formats require `date_not_verified`, a null
-`date_evidence_quote`, and an explicit limitation. A model-claimed date without
+Month-only, malformed, impossible, and other noncanonical model date values
+are recorded as `date_not_verified`, with a null `date_evidence_quote` and an
+explicit limitation; no day is inferred. A valid model-claimed date without
 matching evidence fails verification; it is not silently corrected. An undated
 finding is logged as `no_verified_findings`, not as a verified in-window change.
 An empty findings result also needs `limitation_evidence_quote` copied from an
-in-scope page observed in the same closed browser session; a limitation alone
-cannot support a no-findings result.
+in-scope page observed in the same closed browser session, and the result URL
+must match that page's browser-observed URL; a limitation alone cannot support
+a no-findings result. The raw model result remains in `research-N.json`; the
+normalized, independently verified result is `research-N-verified-result.json`.
 
 MCP discovery, pending approval, empty output, or final model prose is not proof.
 No findings can be a truthful research outcome, not proof that no change occurred.
