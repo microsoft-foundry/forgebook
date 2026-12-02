@@ -72,7 +72,12 @@ class FixtureTests(unittest.TestCase):
         nbformat.validate(NOTEBOOK)
         for cell in NOTEBOOK.cells:
             if cell.cell_type == "code" and cell.id != "install":
-                compile(cell.source, f"<{cell.id}>", "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+                compile(
+                    cell.source,
+                    f"<{cell.id}>",
+                    "exec",
+                    flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT,
+                )
 
     def test_notebook_keeps_file_lesson_and_optional_streaming_separate(self):
         text = "\n".join(cell.source for cell in NOTEBOOK.cells)
@@ -83,6 +88,21 @@ class FixtureTests(unittest.TestCase):
         self.assertLess(text.index("def transcribe(definition)"), text.index("def streaming_session"))
         self.assertIn("demo.launch(", CELLS["launch-app"])
         self.assertNotIn("Status pending owner confirmation", text)
+
+    def test_notebook_lists_file_and_streaming_region_guidance_separately(self):
+        text = "\n".join(CELLS.values())
+        file_regions = text.split("The currently listed resource regions are", 1)[1].split(
+            "For live transcription", 1
+        )[0]
+        self.assertIn("lists `centralus`", text)
+        streaming_regions = text.split("lists `centralus`", 1)[1].split(
+            "as serving", 1
+        )[0]
+        for region in ("centralindia", "eastus", "northeurope", "southeastasia", "swedencentral",
+                       "westeurope", "westus", "westus2"):
+            self.assertIn(f"`{region}`", file_regions)
+        for region in ("eastus2", "southeastasia", "swedencentral"):
+            self.assertIn(f"`{region}`", streaming_regions)
 
     def test_notebook_app_launch_does_not_require_sample_setup(self):
         demo = Mock()

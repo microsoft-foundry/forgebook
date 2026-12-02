@@ -1775,7 +1775,7 @@ WORKSPACE_JS = """() => {
             'Live streaming accepts only Language. These options apply when you attach '
             + 'and submit a file.', fileDoc + '#use-a-mai-transcribe-model'],
         ['file-style', 'Transcription style',
-            'File transcription only. Clean, this app\'s default, removes disfluencies such as '
+            "File transcription only. Clean, this app's default, removes disfluencies such as "
             + '"um". Verbatim, the API default, keeps them. Live streaming has no style option.',
             fileDoc + '#use-a-mai-transcribe-model'],
         ['option-diarization', 'Speaker labels',
