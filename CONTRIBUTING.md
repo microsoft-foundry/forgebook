@@ -43,6 +43,19 @@ CI runs registry validation, site build, and accessibility checks automatically 
 
 Recipe PRs should include review from the relevant Foundry DX, PM, or engineering owner for technical accuracy and product positioning.
 
+## Local Cookbook Review
+
+From a trusted checkout of the default branch, you can review an open recipe PR locally. The reviewer requires Node.js, Python 3, the GitHub CLI, Copilot CLI, the installed `scripts` dependencies, and a GitHub Copilot entitlement.
+
+1. Sign in to the GitHub CLI and Copilot CLI with the intended accounts. Check the GitHub CLI account with `gh api user --jq .login` and the Copilot CLI account with `/user list`. Copilot CLI gives `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, and `GITHUB_TOKEN` precedence over its saved login.
+2. From the repository root, run:
+   ```bash
+   node scripts/cookbook-review/cli.mjs 134 --output cookbook-review-134.md
+   ```
+   Replace `134` and the output path. The command refuses to overwrite an existing report.
+
+The command reads PR content through the GitHub CLI as data, then uses Copilot CLI with read-only file tools and a 100 AI credit soft cap. Usage follows the selected Copilot entitlement. It writes a local report only: it doesn't post a PR comment or status, execute the notebook, or replace human review. Review results describe the assessed PR head and are stale if that head changes.
+
 ## Registry Schema
 
 | Field | Required | Description |
