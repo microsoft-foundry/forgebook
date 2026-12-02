@@ -1,0 +1,6 @@
+gradio==5.50.0
+fastrtc==0.0.34
+requests>=2.32.4,<3
+azure-identity>=1.25.0,<2
+soundfile>=0.13.1,<1
+websockets>=15,<16
