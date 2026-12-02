@@ -6,7 +6,7 @@ from .contracts import (
     Draft, Invoice, Report, SiteResult, SOURCES, parse_research_date, strict_schema,
     validate_invoice, verify_draft, verify_site,
 )
-from .evidence import verify_invoice_evidence, verify_research_evidence
+from .evidence import NO_FINDINGS_EVIDENCE_ERROR, verify_invoice_evidence, verify_research_evidence
 
 
 def invoice_task(invoice: Invoice, url: str) -> str:
@@ -131,7 +131,15 @@ async def research_all(runner, since: date) -> list[SiteResult]:
         *(one(index, source) for index, source in enumerate(SOURCES)),
         return_exceptions=True,
     )
-    errors = [type(result).__name__ for result in results if isinstance(result, Exception)]
+    errors = []
+    for index, result in enumerate(results):
+        if isinstance(result, Exception):
+            reason = (
+                NO_FINDINGS_EVIDENCE_ERROR
+                if isinstance(result, ValueError) and str(result) == NO_FINDINGS_EVIDENCE_ERROR
+                else type(result).__name__
+            )
+            errors.append(f"research-{index}: {reason}")
     if errors:
         raise RuntimeError(f"Research tasks failed: {', '.join(errors)}; no automatic retry")
     return results

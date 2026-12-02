@@ -520,6 +520,28 @@ def test_empty_research_quote_must_be_on_reported_page():
     verify_research_evidence(result, evidence, source=source)
 
 
+def test_research_all_identifies_wrong_page_without_exposing_other_details():
+    def browser_task(case, task, model):
+        index = int(case.rsplit("-", 1)[1])
+        source = SOURCES[index]
+        result = SiteResult(
+            site=source, url=source, findings=[],
+            limitations=["No supported change was found."],
+            limitation_evidence_quote="No releases were listed.",
+        )
+        snapshots = [(source, "No releases were listed.")]
+        if index == 2:
+            snapshots = [
+                (source, "Organization index"),
+                (source + "example-repository", "No releases were listed."),
+            ]
+        return result, workspace_evidence(snapshots=snapshots)
+
+    runner = SimpleNamespace(browser_task=browser_task, write=Mock())
+    with pytest.raises(RuntimeError, match=r"research-2: .*URL must match.*limitation quote"):
+        asyncio.run(research_all(runner, date(2025, 1, 1)))
+
+
 def test_research_prompt_binds_no_findings_quote_to_result_url():
     prompt = research_task(SOURCES[2], date(2025, 1, 1))
     assert "url to the browser-observed URL of the exact snapshot" in prompt

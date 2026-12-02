@@ -11,6 +11,11 @@ from .contracts import (
 from .browser_evidence import browser_observations, WORKSPACE_MCP_LABEL, WORKSPACE_READ_TOOLS
 
 
+NO_FINDINGS_EVIDENCE_ERROR = (
+    "Empty research result URL must match the snapshot containing its limitation quote"
+)
+
+
 def output_text(evidence: list[dict]) -> str:
     return "\n".join(item.output for item in browser_observations(evidence))
 
@@ -116,9 +121,7 @@ def verify_research_evidence(result: SiteResult, evidence: list[dict],
             item.current_url == result.url and _snapshot_contains_quote(quote, item.output)
             for item in observations
         ):
-            raise ValueError(
-                "Empty research result URL must match the snapshot containing its limitation quote"
-            )
+            raise ValueError(NO_FINDINGS_EVIDENCE_ERROR)
 
 
 def _snapshot_contains_quote(quote: str, snapshot: str) -> bool:
