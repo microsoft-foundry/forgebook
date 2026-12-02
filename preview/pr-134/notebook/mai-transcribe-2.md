@@ -143,10 +143,9 @@ Realtime API for streaming. Outputs can vary between runs.
 
 ### Before running the API examples
 
-- The examples use Microsoft Entra ID, separately from the app's API keys.
-  Run `az login`, enable a custom subdomain when required, and give your
-  identity the **Cognitive Services Speech User** role. See
-  [Speech authentication](https://learn.microsoft.com/azure/ai-services/speech-service/how-to-configure-azure-ad-auth).
+- The examples use API keys, like the app. Set `MAI_API_KEY` to a key from
+  the Speech resource's **Keys and Endpoint** page in the Azure portal. If
+  streaming uses another resource, also set `MAI_STREAMING_API_KEY`.
 - Set `MAI_ENDPOINT` to the Speech resource's HTTPS base endpoint, for example
   `https://<resource>.services.ai.azure.com`.
 - For the streaming example, deploy MAI-Transcribe-2-Streaming. If its
@@ -169,7 +168,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
-from azure.identity import DefaultAzureCredential
 
 DATA_DIR = Path("data/mai-transcribe-2/")
 sys.path.insert(0, str(DATA_DIR.resolve()))
@@ -193,7 +191,7 @@ The [fast transcription API](https://learn.microsoft.com/rest/api/speechtotext/t
 accepts the audio and a JSON `definition` as multipart form data.
 `enhancedMode.enabled` and `enhancedMode.model` select MAI-Transcribe-2; both
 are required, and no model deployment is needed. `with_options` adds the
-model options used below. This cell signs in and defines the helpers without
+model options used below. This cell reads the key and defines the helpers without
 sending a request.
 
 ```python
@@ -214,17 +212,16 @@ def resource_root(variable):
 
 
 ENDPOINT = resource_root("MAI_ENDPOINT")
-credential = DefaultAzureCredential()
+API_KEY = os.environ["MAI_API_KEY"].strip()
 BASE = {"enhancedMode": {"enabled": True, "model": "MAI-Transcribe-2"}}
 
 
 def transcribe(definition):
-    token = credential.get_token("https://cognitiveservices.azure.com/.default").token
     with AUDIO.open("rb") as audio:
         response = requests.post(
             f"{ENDPOINT}/speechtotext/transcriptions:transcribe",
             params={"api-version": "2025-10-15"},
-            headers={"Authorization": f"Bearer {token}"},
+            headers={"Ocp-Apim-Subscription-Key": API_KEY},
             files={"audio": (AUDIO.name, audio, "audio/wav")},
             data={"definition": json.dumps(definition)},
             timeout=(10, 180),
@@ -379,9 +376,9 @@ async def stream_meeting(deployment):
     root = resource_root("MAI_STREAMING_ENDPOINT") if "MAI_STREAMING_ENDPOINT" in os.environ else ENDPOINT
     resource = urlsplit(root).hostname.split(".")[0]
     url = f"wss://{resource}.services.ai.azure.com/mai/v1/realtime?intent=transcription"
-    token = credential.get_token("https://cognitiveservices.azure.com/.default").token
+    key = os.environ.get("MAI_STREAMING_API_KEY", "").strip() or API_KEY
     committed, captions = "", []
-    async with asyncio.timeout(120), connect(url, additional_headers={"Authorization": f"Bearer {token}"}) as websocket:
+    async with asyncio.timeout(120), connect(url, additional_headers={"api-key": key}) as websocket:
         for expected in ("session.created", "session.updated"):
             if expected == "session.updated":
                 await websocket.send(json.dumps(streaming_session(deployment)))
@@ -461,7 +458,7 @@ See the [MAI parameter reference](https://learn.microsoft.com/azure/ai-services/
 for supported options and limits.
 
 When you're finished, run the final cell. `close_recipe()` closes the app
-and credential and removes the converted WAV, even if you skipped the app
+and removes the converted WAV, even if you skipped the app
 step. A forced kernel stop can leave temporary files behind.
 
 ```python
@@ -470,14 +467,10 @@ def close_recipe():
         if "demo" in globals():
             demo.close()
     finally:
-        try:
-            if "credential" in globals():
-                credential.close()
-        finally:
-            if "session_files" in globals():
-                session_files.cleanup()
+        if "session_files" in globals():
+            session_files.cleanup()
 
 
 close_recipe()
-print("App, credential, and temporary recording closed.")
+print("App and temporary recording closed.")
 ```
