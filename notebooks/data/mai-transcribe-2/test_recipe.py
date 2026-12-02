@@ -1908,10 +1908,26 @@ class GradioMicrophoneTests(unittest.TestCase):
         outside = Path(self._temp.name).parent / "audio.wav"
         not_hashed = self.upload / "folder" / "audio.wav"
         wrong_type = Path(chunk["path"]).with_suffix(".txt")
-        for path in (outside, not_hashed, wrong_type):
+        traversal = self.upload / ("0" * 64) / ".." / ".." / "audio.wav"
+        sibling = Path(str(self.upload) + "-other") / ("0" * 64) / "audio.wav"
+        for path in (outside, not_hashed, wrong_type, traversal, sibling):
             self.assertIsNone(app._gradio_chunk_path({"path": str(path)}))
         self.assertIsNone(app._gradio_chunk_path("/etc/passwd"))
         self.assertIsNone(app._gradio_chunk_path({"path": 1}))
+
+    def test_gradio_chunk_rejects_symlink_outside_upload_folder(self):
+        with tempfile.TemporaryDirectory(prefix="mai-outside-") as directory:
+            target = Path(directory) / "audio.wav"
+            target.write_bytes(b"audio")
+            folder = self.upload / ("0" * 64)
+            folder.mkdir()
+            link = folder / "audio.wav"
+            try:
+                link.symlink_to(target)
+            except OSError as error:
+                self.skipTest(f"Creating a symlink is unavailable: {error}")
+            self.assertIsNone(app._gradio_chunk_path({"path": str(link)}))
+            self.assertTrue(target.exists())
 
     def test_empty_stop_upload_is_swept_and_other_uploads_are_kept(self):
         kept = Path(self.chunk()["path"])

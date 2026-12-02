@@ -1052,8 +1052,12 @@ def _gradio_chunk_path(value: object) -> Path | None:
     path = value.get("path") if isinstance(value, dict) else None
     if not isinstance(path, str) or not path:
         return None
-    candidate = Path(path).resolve()
-    upload_folder = Path(gradio_upload_folder()).resolve()
+    resolved_path = os.path.normcase(os.path.realpath(path))
+    upload_root = os.path.normcase(os.path.realpath(gradio_upload_folder()))
+    if not resolved_path.startswith(os.path.join(upload_root, "")):
+        return None
+    candidate = Path(resolved_path)
+    upload_folder = Path(upload_root)
     if (
         candidate.parent.parent != upload_folder
         or not re.fullmatch(r"[0-9a-f]{64}", candidate.parent.name)
