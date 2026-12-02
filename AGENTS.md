@@ -126,6 +126,16 @@ cd site && npm run build                      # Full build with type checking
 |----------|---------|---------|
 | `deploy.yml` | Push to `main`, daily cron, manual | Refresh `popular.json` from App Insights, build, deploy to GitHub Pages |
 | `preview.yml` | PR events | Validate, build with PR-scoped base, post preview URL |
+| `cookbook-review.yml` | Same-repo, non-draft PRs touching `notebooks/**` or `registry.yaml`; manual `pr_number` rerun | Grade changed recipes against the 11-axis `cookbook-review` rubric with Copilot CLI and upsert one advisory PR comment |
+
+### Automatic cookbook review
+
+- Trusted code only: the workflow, rubric, prompt, and scripts come from the default branch. PR content is fetched through the API as data and never checked out or executed.
+- The model runs Copilot CLI with `GITHUB_TOKEN` and `copilot-requests: write`, restricted to `view`/`glob` inside the review bundle, capped by `MAX_AI_CREDITS`. Requires the org policy **Allow use of Copilot CLI billed to the organization**.
+- The workflow validates the JSON score (axis maxima, total, verdict tier) before posting. Invalid output posts a failure report with no score.
+- Results replace a single `github-actions[bot]` comment and set the informational `forgebook/cookbook-review` status for the graded head SHA. If the head moves before publishing, nothing is posted. The status is not a required check.
+- Fork and draft PRs are skipped automatically; a maintainer can review the diff and run the workflow manually with `pr_number`. PRs with more than three recipes or oversized notebooks fail preflight.
+- Tests: `cd scripts && npm run test:cookbook-review`.
 
 ## Telemetry
 

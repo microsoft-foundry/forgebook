@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  AXES,
+  MARKER,
+  SCHEMA,
+  TOTAL_POINTS,
+  extractJson,
+  renderComment,
+  renderFailure,
+  renderNotebook,
+  sanitize,
+  selectTargets,
+  tierFor,
+  validateReview,
+} from "./lib.mjs";
+
+const target = { path: "notebooks/demo.ipynb", slug: "demo" };
+const ctx = { repo: "microsoft-foundry/forgebook", headSha: "a".repeat(40), runUrl: "https://example.test/run" };
+
+function review(scores = [12, 8, 7, 8, 13, 10, 7, 4, 2, 4, 1], overrides = {}) {
+  const total = scores.reduce((sum, score) => sum + score, 0);
+  return {
+    schema: SCHEMA,
+    recipes: [
+      {
+        notebook: target.path,
+        hypothesis: "Tutorial for intermediate readers.",
+        success_criterion: "Transcribe a file.",
+        confidence: "high",
+        confidence_reason: "Registry and sections.",
+        verdict: tierFor(total),
+        verdict_reason: "Fixes needed.",
+        publish_override: "",
+        total,
+        scores: AXES.map(([axis, max], i) => ({ axis, max, score: scores[i], notes: `Evidence ${i}` })),
+        required_fixes: [{ severity: "Required", location: "Cell 3", finding: "Stale text.", impact: "Misleads.", fix: "Replace it." }],
+        advisory: [],
+        praise: "Clear setup cell.",
+        assumptions: [],
+        ...overrides,
+      },
+    ],
+  };
+}
+
+test("rubric matches the canonical 11 axes out of 105", () => {
+  assert.equal(AXES.length, 11);
+  assert.equal(TOTAL_POINTS, 105);
+  assert.deepEqual([tierFor(95), tierFor(94), tierFor(79), tierFor(78), tierFor(63), tierFor(62)], [
+    "Publish",
+    "Publish after fixes",
+    "Publish after fixes",
+    "Revise and resubmit",
+    "Revise and resubmit",
+    "Not ready",
+  ]);
+});
+
+test("selectTargets finds changed notebooks, recipe assets, and changed registry entries", () => {
+  const baseRegistry = [
+    { slug: "kept", path: "notebooks/kept.ipynb", title: "Kept" },
+    { slug: "edited", path: "notebooks/edited.ipynb", title: "Old" },
+  ];
+  const headRegistry = [
+    { slug: "kept", path: "notebooks/kept.ipynb", title: "Kept" },
+    { slug: "edited", path: "notebooks/edited.ipynb", title: "New" },
+    { slug: "assets", path: "notebooks/assets.ipynb", title: "Assets" },
+  ];
+  const files = [
+    { filename: "registry.yaml", status: "modified" },
+    { filename: "notebooks/new.ipynb", status: "added" },
+    { filename: "notebooks/gone.ipynb", status: "removed" },
+    { filename: "notebooks/media/assets/01.png", status: "added" },
+    { filename: "site/src/index.astro", status: "modified" },
+  ];
+  assert.deepEqual(selectTargets({ files, baseRegistry, headRegistry }), [
+    { path: "notebooks/assets.ipynb", slug: "assets" },
+    { path: "notebooks/edited.ipynb", slug: "edited" },
+    { path: "notebooks/new.ipynb", slug: null },
+  ]);
+  assert.deepEqual(selectTargets({ files: [{ filename: "site/x.ts", status: "modified" }], baseRegistry, headRegistry }), []);
+});
+
+test("renderNotebook numbers cells and omits rich outputs", () => {
+  const text = renderNotebook({
+    cells: [
+      { cell_type: "markdown", source: ["Intro"] },
+      { cell_type: "code", execution_count: 1, source: "print(1)", outputs: [{ output_type: "display_data", data: { "image/png": "AAAA" } }] },
+    ],
+  });
+  assert.match(text, /### Cell 1 \(markdown\)/);
+  assert.match(text, /### Cell 2 \(code, execution_count=1\)/);
+  assert.match(text, /\[image\/png output omitted\]/);
+  assert.doesNotMatch(text, /AAAA/);
+});
+
+test("extractJson prefers the last fenced object and rejects prose", () => {
+  assert.deepEqual(extractJson('Thinking...\n```json\n{"a":1}\n```\nmore\n```json\n{"a":2}\n```'), { a: 2 });
+  assert.deepEqual(extractJson('{"a":3}'), { a: 3 });
+  assert.throws(() => extractJson("no json here"), /parseable JSON/);
+});
+
+test("validateReview accepts a consistent review", () => {
+  assert.deepEqual(validateReview(review(), [target]), []);
+});
+
+test("validateReview rejects wrong totals, verdicts, axes, and coverage", () => {
+  assert.match(validateReview(review(undefined, { total: 90 }), [target]).join("\n"), /total must equal the axis sum \(76\)/);
+  assert.match(validateReview(review(undefined, { verdict: "Publish" }), [target]).join("\n"), /verdict must be Revise and resubmit/);
+  const bad = review();
+  bad.recipes[0].scores[0] = { axis: "Thesis", max: 15, score: 16, notes: "x" };
+  assert.match(validateReview(bad, [target]).join("\n"), /scores\[0\]\.score must be an integer from 0 to 15/);
+  assert.match(validateReview(review(), [{ path: "notebooks/other.ipynb" }]).join("\n"), /recipes must cover exactly/);
+});
+
+test("validateReview allows a lower verdict only through the publish override", () => {
+  const high = [15, 10, 10, 10, 15, 15, 10, 5, 5, 5, 5];
+  assert.match(validateReview(review(high, { verdict: "Publish after fixes" }), [target]).join("\n"), /verdict must be Publish/);
+  assert.deepEqual(validateReview(review(high, { verdict: "Publish after fixes", publish_override: "Runnability failure in cell 4." }), [target]), []);
+});
+
+test("sanitize neutralizes markers, HTML, and mentions", () => {
+  const text = sanitize(`${MARKER} <img src=x> ping @octocat`);
+  assert.doesNotMatch(text, /<!--|<img/);
+  assert.match(text, /@\u200boctocat/);
+});
+
+test("renderComment leads with the marker and includes the full scorecard", () => {
+  const body = renderComment(review(), [{ ...target, health: { checks: [{ name: "no_leading_h1", passed: true, severity: "required", evidence: "ok" }] } }], ctx);
+  assert.ok(body.startsWith(MARKER));
+  assert.match(body, new RegExp(`Assessed head: \`${ctx.headSha}\``));
+  assert.match(body, /Verdict: Revise and resubmit, 76\/105/);
+  for (const [axis, max] of AXES) assert.ok(body.includes(`| ${axis} |`) && body.includes(`/${max} |`), axis);
+  assert.match(body, /\| `no_leading_h1` \| pass/);
+});
+
+test("renderFailure never includes a score", () => {
+  const body = renderFailure("Model response failed validation.", ctx);
+  assert.ok(body.startsWith(MARKER));
+  assert.match(body, /No score was produced/);
+  assert.doesNotMatch(body, /\/105/);
+});

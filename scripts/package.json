@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "validate": "tsx validate-registry.ts",
-    "test:preview-auth": "node --test preview-auth.test.mjs"
+    "test:preview-auth": "node --test preview-auth.test.mjs",
+    "test:cookbook-review": "node --test cookbook-review/lib.test.mjs cookbook-review/workflow.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

@@ -49,6 +49,10 @@ jobs:
         working-directory: ./scripts
         run: npm run test:preview-auth
 
+      - name: Test cookbook review automation
+        working-directory: ./scripts
+        run: npm run test:cookbook-review
+
       - name: Build site for preview
         working-directory: ./site
         env:
