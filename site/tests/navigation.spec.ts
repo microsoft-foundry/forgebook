@@ -1,7 +1,8 @@
 import { test, expect } from "@playwright/test";
+import { basePath, sitePath } from "./site-path";
 
-const HOME = "/forgebook";
-const NOTEBOOK = "/forgebook/notebook/foundry-agent-part-1";
+const HOME = sitePath("/");
+const NOTEBOOK = sitePath("/notebook/foundry-agent-part-1/");
 
 test.describe("Site Navigation", () => {
   test("homepage loads correctly", async ({ page }) => {
@@ -120,7 +121,7 @@ test.describe("Site Navigation", () => {
   test("header navigation works", async ({ page }) => {
     await page.goto(NOTEBOOK);
     await page.getByRole("link", { name: "Forgebook" }).click();
-    await expect(page).toHaveURL(/\/forgebook\/?$/);
+    await expect(page).toHaveURL(new RegExp(`${basePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/?$`));
   });
 
   test("GitHub link points to correct repo", async ({ page }) => {

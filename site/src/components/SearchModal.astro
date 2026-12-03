@@ -142,7 +142,15 @@ const base = withBase("/");
       var item = items[i];
       var title = (item.meta && item.meta.title) || 'Untitled';
       var excerpt = item.excerpt || '';
-      html += '<a class="search-result-item" href="' + item.url + '" data-index="' + i + '">';
+      var resultUrl = new URL(item.url, window.location.origin);
+      var siteBasePath = new URL(base, window.location.origin).pathname;
+      if (
+        resultUrl.origin === window.location.origin &&
+        !resultUrl.pathname.startsWith(siteBasePath)
+      ) {
+        resultUrl.pathname = siteBasePath + resultUrl.pathname.replace(/^\/+/, '');
+      }
+      html += '<a class="search-result-item" href="' + resultUrl.pathname + resultUrl.search + resultUrl.hash + '" data-index="' + i + '">';
       html += '<div class="search-result-title">' + escapeHtml(title) + '</div>';
       html += '<div class="search-result-excerpt">' + excerpt + '</div>';
       html += '</a>';

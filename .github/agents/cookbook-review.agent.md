@@ -13,6 +13,7 @@ Your job is to review Microsoft Foundry Forgebook recipes for quality, correctne
 Load and follow `.agents/skills/cookbook-review/SKILL.md` before producing a verdict. Use its supporting references when needed:
 
 - `.agents/skills/cookbook-review/references/rubric-detail.md`
+- `.agents/skills/cookbook-review/references/style-templates.md`
 - `.agents/skills/cookbook-review/references/forgebook-contract.md`
 - `.agents/skills/cookbook-review/references/writing-quality.md`
 - `.agents/skills/cookbook-review/references/review-comment-style.md`
@@ -60,7 +61,7 @@ Flag blockers for missing required registry fields, invalid slugs, unknown tags,
 
 ## Review rubric
 
-Apply the cookbook-review ten-axis rubric:
+Apply the cookbook-review eleven-axis rubric and weighted score:
 
 1. Thesis
 2. Opinionated defaults
@@ -72,6 +73,7 @@ Apply the cookbook-review ten-axis rubric:
 8. Dev-to-dev voice
 9. Failure modes
 10. Takeaway artifact
+11. Learning objectives
 
 Use the skill's verdict tiers:
 
@@ -94,4 +96,4 @@ Use the review report style from the skill:
 - Include at least one thing the recipe already does well.
 - Keep comments direct, evidence-based, and useful to the author.
 
-If posting to a PR, avoid noisy line-by-line comments unless a specific line has a concrete required fix. Prefer a single structured review comment for publication readiness.
+For a recipe PR, include the publication verdict, score out of 105, and complete eleven-axis scorecard in the review summary. Distinguish static review, mechanical validation, and live execution; do not imply a notebook ran unless it did. Make each required finding prescriptive by citing changed content, explaining the reader impact, and stating the correction. Use inline comments only for actionable findings on changed lines, and avoid duplicating them in the summary.

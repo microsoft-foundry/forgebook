@@ -20,15 +20,16 @@ Every review should answer:
 4. Is there evidence that the technique worked?
 5. Does the reader leave with a copyable artifact, template, command, or pattern?
 
-Load these references as needed:
+Load references only when the review needs them:
 
 | Need | Read |
 |---|---|
-| Full scoring criteria | `references/rubric-detail.md` |
-| Forgebook registry, author, tag, media, and notebook rules | `references/forgebook-contract.md` |
-| Dev-to-dev voice, banned AI phrases, concision rules | `references/writing-quality.md` |
-| How to write findings and severity labels | `references/review-comment-style.md` |
-| Final report shape | `assets/review-report-template.md` |
+| Before scoring any recipe | `references/rubric-detail.md` |
+| When assessing or suggesting notebook structure | `references/style-templates.md` |
+| For registry, author, tag, media, or notebook-path checks | `references/forgebook-contract.md` |
+| For voice, openings, prerequisites, or availability/status prose | `references/writing-quality.md` |
+| Before writing or posting findings | `references/review-comment-style.md` |
+| For a full publication-readiness report | `assets/review-report-template.md` |
 
 ## Intake
 
@@ -51,6 +52,19 @@ Confidence: [high/medium/low] based on [title/imports/sections/registry entry].
 
 Ask at most one clarifying question only if the answer would change the verdict. Otherwise proceed with reasonable assumptions and list them in the report.
 
+## Copilot pull request reviews
+
+When reviewing a pull request, scope the cookbook assessment to added or materially changed recipes and their directly relevant registry entries, metadata, media, and data. Do not assign a recipe score to unrelated site, infrastructure, or tooling changes.
+
+For each added or materially changed recipe, include a concise review summary with:
+
+- A publication verdict and the weighted score out of 105.
+- The complete eleven-axis scorecard, with evidence-based notes; mark an axis not applicable only when the changed content genuinely gives no basis to assess it.
+- Mechanical checks as pass, fail, or not run. Distinguish static inspection, automated validation, and live notebook execution; never imply execution that did not occur.
+- Blocking or required findings before advisory improvements, plus one specific strength worth preserving.
+
+Make findings prescriptive: identify the changed file and cell or passage, explain the reader or correctness impact, and state what to change. Offer replacement prose or code when it clarifies the fix. Post an inline comment only when a concrete finding is anchored to changed lines; avoid duplicate summary and inline comments, speculative issues, and broad style preferences without evidence. Keep the review read-only.
+
 ## Workflow
 
 ### Phase 1: Mechanical gates
@@ -72,12 +86,14 @@ Mechanical gates:
 - Notebook contains no site-specific publishing metadata.
 - Media references use `media/<slug>/...`; data references use `data/<slug>/...`.
 - Code cells are not bare code dumps: each should be introduced by a directive, explained by nearby prose, or produce meaningful output.
+- Title is under 60 characters (titles > 60 chars overflow the 2-line card display; suggest a shorter alternative).
+- Description is under 200 characters (descriptions > 200 chars overflow the 4-line card display; suggest a tighter alternative).
 
 Treat mechanical failures as high-signal. Do not bury them under style feedback.
 
-### Phase 2: Ten-axis recipe score
+### Phase 2: Eleven-axis recipe score
 
-Score against the ten qualities in `references/rubric-detail.md`. Use the default weights unless the user asks for pass/fail only:
+Score against the eleven qualities in `references/rubric-detail.md`. Use the default weights unless the user asks for pass/fail only:
 
 | Axis | Weight |
 |---|---:|
@@ -91,15 +107,16 @@ Score against the ten qualities in `references/rubric-detail.md`. Use the defaul
 | Dev-to-dev voice | 5 |
 | Failure modes | 5 |
 | Takeaway artifact | 5 |
+| Learning objectives | 5 |
 
 Verdict tiers:
 
 | Score | Verdict |
 |---:|---|
-| 90-100 | Publish |
-| 75-89 | Publish after fixes |
-| 60-74 | Revise and resubmit |
-| <60 | Not ready |
+| 95-105 | Publish |
+| 79-94 | Publish after fixes |
+| 63-78 | Revise and resubmit |
+| <63 | Not ready |
 
 Override rule: a recipe with a critical runnability failure, missing thesis, or no reproducible evidence cannot receive "Publish" even if the weighted score is high.
 
@@ -108,6 +125,13 @@ Override rule: a recipe with a critical runnability failure, missing thesis, or 
 Before finalizing, run a skeptical pass:
 
 - Is the thesis just a feature description?
+- Does the first sentence lead with the reader's task, problem, or outcome? A "This recipe teaches/shows..." frame passes only when the same sentence names concrete value.
+- Are prerequisites concise and actionable without repeating setup? Keep essential access, environment, security, cost, and runtime information, and check that installation and authentication happen before use.
+- Do file instructions match the Forgebook README and landing-page clone workflow? Flag redundant notebook, media, or data downloads for files already in the clone.
+- Do region constraints give exact Azure region IDs with a first-party source, and does setup show where to find each required endpoint, key, or deployment value through a portal path and a CLI path, with the API or SDK reference at the call?
+- Do prerequisites use the first-party model, service, and platform names rather than invented labels such as "MAI region"? See the prerequisite checks in `references/rubric-detail.md`.
+- Does the recipe present the Microsoft Foundry way without presuming the reader's environment ("use an existing resource", "no deployment is required")? Does it keep the first call simple: an API-key quick start where supported, Entra ID recommended in one optional step, and links for concepts the call does not need?
+- Are availability, preview, support, or SLA notes direct and from a first-party source? Flag source chronology, disputes, "verify ... before deployment" audit text, and internal placeholders such as "pending owner confirmation" in reader prose. Keep confirmed limitations; remove unconfirmed claims and track them in PR notes.
 - Are defaults actually opinionated, or hedged with "you can also"?
 - Are outputs committed but not reproducible?
 - Is the before/after evidence specific enough to calibrate the improvement?

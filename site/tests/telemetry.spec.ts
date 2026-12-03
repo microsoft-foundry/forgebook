@@ -10,6 +10,7 @@
  */
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { sitePath } from "./site-path";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -117,8 +118,8 @@ function findPageViews(captured: Envelope[]): Envelope[] {
 // Tests
 // ---------------------------------------------------------------------------
 
-const HOME = "/forgebook/";
-const NOTEBOOK = "/forgebook/notebook/foundry-agent-part-1";
+const HOME = sitePath("/");
+const NOTEBOOK = sitePath("/notebook/foundry-agent-part-1/");
 
 test.describe("Telemetry", () => {
   // --------------------------------------------------
@@ -202,16 +203,16 @@ test.describe("Telemetry", () => {
     const captured = await setupCapture(page);
     await page.goto(HOME);
 
-    const tagBtn = page.locator(".tag-filter-btn:not(.tag-clear-btn)").first();
-    if (await tagBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await tagBtn.click();
-      await flush(page, captured);
+    await page.locator("summary[aria-label='Filter tags']").click();
+    const tagCheckbox = page.locator("[data-tag-checkbox]").first();
+    await expect(tagCheckbox).toBeVisible();
+    await tagCheckbox.check();
+    await flush(page, captured);
 
-      const events = findEvents(captured, "TagFilter");
-      expect(events.length).toBeGreaterThanOrEqual(1);
-      expect(events[0].data?.baseData?.properties?.tag).toBeTruthy();
-      expect(events[0].data?.baseData?.properties).toHaveProperty("isFiltering");
-    }
+    const events = findEvents(captured, "TagFilter");
+    expect(events.length).toBeGreaterThanOrEqual(1);
+    expect(events[0].data?.baseData?.properties?.tag).toBeTruthy();
+    expect(events[0].data?.baseData?.properties).toHaveProperty("isFiltering");
   });
 
   // --------------------------------------------------
@@ -255,25 +256,21 @@ test.describe("Telemetry", () => {
     await page.fill("#search-input", "agent");
     await page.waitForTimeout(2000);
 
-    // Check we have results
-    const resultCount = await page.locator(".search-result-item").count();
-    if (resultCount > 0) {
-      // Prevent navigation so we can flush
-      await page.evaluate(() => {
-        const result = document.querySelector(".search-result-item");
-        result?.addEventListener("click", (e) => e.preventDefault(), { once: true });
-      });
+    const result = page.locator(".search-result-item").first();
+    await expect(result).toBeVisible();
+    await page.evaluate(() => {
+      const firstResult = document.querySelector(".search-result-item");
+      firstResult?.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    });
 
-      // Click the first result
-      await page.locator(".search-result-item").first().click();
-      await flush(page, captured);
+    await result.click();
+    await flush(page, captured);
 
-      const events = findEvents(captured, "SearchResultClick");
-      expect(events.length).toBeGreaterThanOrEqual(1);
-      expect(events[0].data?.baseData?.properties?.query).toBe("agent");
-      expect(Number(events[0].data?.baseData?.properties?.queryLength)).toBe(5);
-      expect(events[0].data?.baseData?.properties).toHaveProperty("resultUrl");
-    }
+    const events = findEvents(captured, "SearchResultClick");
+    expect(events.length).toBeGreaterThanOrEqual(1);
+    expect(events[0].data?.baseData?.properties?.query).toBe("agent");
+    expect(Number(events[0].data?.baseData?.properties?.queryLength)).toBe(5);
+    expect(events[0].data?.baseData?.properties).toHaveProperty("resultUrl");
   });
 
   test("closing search after a query without clicking a result fires SearchAbandon event", async ({ page }) => {
@@ -330,15 +327,14 @@ test.describe("Telemetry", () => {
     await page.goto(NOTEBOOK);
 
     const copyBtn = page.locator(".copy-btn").first();
-    if (await copyBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await copyBtn.click();
-      await flush(page, captured);
+    await expect(copyBtn).toBeVisible();
+    await copyBtn.click();
+    await flush(page, captured);
 
-      const events = findEvents(captured, "CopyCodeBlock");
-      expect(events.length).toBeGreaterThanOrEqual(1);
-      expect(events[0].data?.baseData?.properties).toHaveProperty("codeLength");
-      expect(events[0].data?.baseData?.properties).not.toHaveProperty("codePreview");
-    }
+    const events = findEvents(captured, "CopyCodeBlock");
+    expect(events.length).toBeGreaterThanOrEqual(1);
+    expect(events[0].data?.baseData?.properties).toHaveProperty("codeLength");
+    expect(events[0].data?.baseData?.properties).not.toHaveProperty("codePreview");
   });
 
   // --------------------------------------------------

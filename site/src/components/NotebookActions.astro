@@ -304,6 +304,10 @@ const vscodeInsidersUrl = `https://insiders.vscode.dev/github/microsoft-foundry/
   async function copyMarkdown(slug: string | null, feedbackEl: HTMLElement | null, defaultText: string, source: "button" | "dropdown") {
     try {
       const response = await fetch(`${baseUrl}/notebook/${slug}.md`);
+      if (!response.ok) {
+        throw new Error(`Markdown request failed with status ${response.status}`);
+      }
+
       const markdown = await response.text();
       await navigator.clipboard.writeText(markdown);
       trackEvent("CopyMarkdown", { slug: slug ?? "unknown", source });
@@ -314,6 +318,10 @@ const vscodeInsidersUrl = `https://insiders.vscode.dev/github/microsoft-foundry/
     } catch (err) {
       console.error("Failed to copy:", err);
       trackError(err, { action: "CopyMarkdown", slug: slug ?? "unknown", source });
+      if (feedbackEl) {
+        feedbackEl.textContent = "Copy failed";
+        setTimeout(() => { feedbackEl.textContent = defaultText; }, 2000);
+      }
     }
   }
 

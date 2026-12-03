@@ -33,9 +33,22 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
 
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
       - name: Install site dependencies
         working-directory: ./site
         run: npm ci
+
+      - name: Install recipe dependencies
+        working-directory: ./notebooks/data/mai-transcribe-2
+        run: python -m pip install -r test-requirements.txt
+
+      - name: Run MAI-Transcribe-2 offline tests
+        working-directory: ./notebooks/data/mai-transcribe-2
+        run: python -m unittest -v test_recipe.py
 
       - name: Install script dependencies
         working-directory: ./scripts
@@ -49,23 +62,42 @@ jobs:
         working-directory: ./scripts
         run: npm run test:preview-auth
 
+      - name: Test local cookbook reviewer
+        working-directory: ./scripts
+        run: npm run test:cookbook-review
+
+      - name: Validate deployment telemetry fallback
+        working-directory: ./scripts
+        run: npm run test:deploy-workflow
+
       - name: Build site for preview
         working-directory: ./site
         env:
           ASTRO_BASE: /forgebook/preview/pr-${{ github.event.pull_request.number }}
+          PUBLIC_APP_INSIGHTS_CONNECTION_STRING: InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://fake-ai.test
         run: npm run build
 
-      - name: Install Playwright browser
+      - name: Install Playwright browsers
         working-directory: ./site
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox webkit
 
-      - name: Run accessibility checks
+      - name: Run renderer unit tests
+        working-directory: ./site
+        run: npm run test:unit
+
+      - name: Run site tests
         working-directory: ./site
         env:
           ASTRO_BASE: /forgebook/preview/pr-${{ github.event.pull_request.number }}
           PLAYWRIGHT_BASE_URL: http://localhost:4321/forgebook/preview/pr-${{ github.event.pull_request.number }}
-          FORGEBOOK_TEST_BASE_PATH: /forgebook/preview/pr-${{ github.event.pull_request.number }}
-        run: npm run test:a11y
+        run: npm test -- --project=desktop --project=desktop-firefox --project=desktop-webkit
+
+      - name: Run recipe browser regression
+        working-directory: ./site
+        env:
+          ASTRO_BASE: /forgebook/preview/pr-${{ github.event.pull_request.number }}
+          PLAYWRIGHT_BASE_URL: http://localhost:4321/forgebook/preview/pr-${{ github.event.pull_request.number }}
+        run: npm test -- --project=desktop tests/mai-transcribe-transcript-scroll.spec.ts
 
       # workflow_run doesn't expose github.event.pull_request for fork-based PRs
       # (GitHub leaves `pull_requests` empty in that case), so pass what
