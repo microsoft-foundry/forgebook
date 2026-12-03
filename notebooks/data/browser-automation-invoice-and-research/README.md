@@ -143,6 +143,11 @@ in-scope page observed in the same closed browser session, and the result URL
 must match that page's browser-observed URL; a limitation alone cannot support
 a no-findings result. The raw model result remains in `research-N.json`; the
 normalized, independently verified result is `research-N-verified-result.json`.
+An ellipsis can join exact quote fragments only when the normalized gap in the
+browser snapshot is at most 160 characters; this same bound applies between a
+publication-date label and its value. Each `research-N-verification.json`
+records which quote categories used an accepted ellipsis, without copying quote
+text into that metadata.
 
 MCP discovery, pending approval, empty output, or final model prose is not proof.
 No findings can be a truthful research outcome, not proof that no change occurred.

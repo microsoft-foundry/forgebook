@@ -1,3 +1,4 @@
+from bisect import bisect_right
 from datetime import date, datetime
 import json
 import re
@@ -14,6 +15,7 @@ from .browser_evidence import browser_observations, WORKSPACE_MCP_LABEL, WORKSPA
 NO_FINDINGS_EVIDENCE_ERROR = (
     "Empty research result URL must match the snapshot containing its limitation quote"
 )
+MAX_QUOTE_ELLIPSIS_GAP = 160
 
 
 def output_text(evidence: list[dict]) -> str:
@@ -86,13 +88,14 @@ def verify_invoice_evidence(evidence: list[dict], invoice: Invoice, expected_mar
 
 
 def verify_research_evidence(result: SiteResult, evidence: list[dict],
-                             *, source: str | None = None) -> None:
+                             *, source: str | None = None) -> list[str]:
     assigned_source = source or result.url
     observations = verified_snapshots(evidence, assigned_source)
     verify_navigation_scope(evidence, source or result.url)
     verify_read_only_calls(evidence)
     if result.url not in {item.current_url for item in observations}:
         raise ValueError("Research result URL was not observed in a browser snapshot")
+    ellipsis_quote_categories = []
     for finding in result.findings:
         matching_observations = [
             item for item in observations
@@ -101,6 +104,8 @@ def verify_research_evidence(result: SiteResult, evidence: list[dict],
         ]
         if not matching_observations:
             raise ValueError("Research finding lacks its direct-page snapshot and quote")
+        if _quote_uses_ellipsis(finding.evidence_quote):
+            ellipsis_quote_categories.append("finding_evidence_quote")
         if finding.published_or_updated == "date_not_verified":
             continue
         quote = finding.date_evidence_quote
@@ -108,6 +113,8 @@ def verify_research_evidence(result: SiteResult, evidence: list[dict],
             _snapshot_contains_quote(quote, item.output) for item in matching_observations
         ):
             raise ValueError("Research date lacks its excerpt in the same direct-page snapshot")
+        if _quote_uses_ellipsis(quote):
+            ellipsis_quote_categories.append("date_evidence_quote")
         published = parse_research_date(finding.published_or_updated)
         if published is None:
             raise ValueError("Research date must be a valid YYYY-MM-DD or date_not_verified")
@@ -122,22 +129,37 @@ def verify_research_evidence(result: SiteResult, evidence: list[dict],
             for item in observations
         ):
             raise ValueError(NO_FINDINGS_EVIDENCE_ERROR)
+        if _quote_uses_ellipsis(quote):
+            ellipsis_quote_categories.append("limitation_evidence_quote")
+    return ellipsis_quote_categories
 
 
 def _snapshot_contains_quote(quote: str, snapshot: str) -> bool:
     normalized_quote = " ".join(quote.split())
     normalized_snapshot = " ".join(snapshot.split())
-    fragments = re.split(r"\.{3}|…", normalized_quote)
-    if len(fragments) > 1 and any(len(fragment.strip()) < 4 for fragment in fragments):
+    fragments = [fragment.strip() for fragment in re.split(r"\.{3}|…", normalized_quote)]
+    if len(fragments) == 1:
+        return fragments[0] in normalized_snapshot
+    if len(fragments) > 1 and any(len(fragment) < 4 for fragment in fragments):
         return False
-    position = 0
-    for fragment in fragments:
-        fragment = fragment.strip()
-        found = normalized_snapshot.find(fragment, position)
-        if found < 0:
+    positions = []
+    for index, fragment in enumerate(fragments):
+        ends = []
+        start = 0
+        while (found := normalized_snapshot.find(fragment, start)) != -1:
+            previous = bisect_right(positions, found) - 1
+            if not index or (previous >= 0
+                             and found - positions[previous] <= MAX_QUOTE_ELLIPSIS_GAP):
+                ends.append(found + len(fragment))
+            start = found + 1
+        if not ends:
             return False
-        position = found + len(fragment)
+        positions = ends
     return True
+
+
+def _quote_uses_ellipsis(quote: str) -> bool:
+    return len(re.split(r"\.{3}|…", quote)) > 1
 
 
 def verified_snapshots(evidence: list[dict], source: str, *, exact: bool = False):
@@ -160,6 +182,7 @@ def publication_dates(quote: str, *, allow_us_numeric: bool = False) -> set[date
     matches = re.finditer(
         r"\b(?:published|updated|released|publication\s+date|release\s+date)"
         r"\s*(?:on\s+)?[:\-]?\s*"
+        r"(?:\.{3}|…)?\s*"
         r"(\d{4}-\d{2}-\d{2}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}"
         r"|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}" + numeric + r")\b",
         quote, re.IGNORECASE,

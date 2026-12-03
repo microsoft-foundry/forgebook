@@ -115,7 +115,9 @@ async def research_all(runner, since: date) -> list[SiteResult]:
             )
             result = normalize_research_dates(result)
             verify_site(result, source, since)
-            verify_research_evidence(result, evidence, source=source)
+            ellipsis_quote_categories = verify_research_evidence(
+                result, evidence, source=source
+            )
             dated = any(finding.published_or_updated != "date_not_verified"
                         for finding in result.findings)
             runner.write(f"{case}-verified-result", result.model_dump(mode="json"))
@@ -124,6 +126,7 @@ async def research_all(runner, since: date) -> list[SiteResult]:
                 "limitations": result.limitations,
                 "direct_quotes_present_in_actual_output": bool(result.findings),
                 "publication_dates_verified": dated,
+                "ellipsis_quote_categories": ellipsis_quote_categories,
             })
             return result
 

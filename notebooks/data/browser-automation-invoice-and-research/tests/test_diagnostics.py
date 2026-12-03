@@ -370,6 +370,44 @@ def test_research_quote_matches_wrapped_or_explicitly_elided_snapshot_text(dated
     ]), source=SOURCES[0])
 
 
+@pytest.mark.parametrize(("gap", "accepted"), [(160, True), (161, False)])
+def test_research_quote_ellipsis_gap_is_bounded(dated_research, gap, accepted):
+    finding = dated_research.findings[0]
+    finding.evidence_quote = "Quoted...page text"
+    finding.published_or_updated = "date_not_verified"
+    finding.date_evidence_quote = None
+    dated_research.limitations = ["Publication date not verified."]
+    unrelated = (" unrelated passage" * (gap // 18 + 1))[:gap]
+    evidence = workspace_evidence(snapshots=[
+        (dated_research.url, "Research index"),
+        (finding.url, "Quoted" + unrelated + "page text"),
+    ])
+
+    if accepted:
+        verify_research_evidence(dated_research, evidence, source=SOURCES[0])
+    else:
+        with pytest.raises(ValueError, match="direct-page snapshot"):
+            verify_research_evidence(dated_research, evidence, source=SOURCES[0])
+
+
+@pytest.mark.parametrize(("quote", "snapshot"), [
+    ("Quoted...page text", "Quoted" + ("x" * 161) + "Quoted page text"),
+    ("Quoted...middle...page text",
+     "Quoted middle" + ("x" * 151) + "middle" + ("z" * 10) + "page text"),
+])
+def test_research_quote_uses_a_nearby_repeated_fragment(dated_research, quote, snapshot):
+    finding = dated_research.findings[0]
+    finding.evidence_quote = quote
+    finding.published_or_updated = "date_not_verified"
+    finding.date_evidence_quote = None
+    dated_research.limitations = ["Publication date not verified."]
+
+    verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+        (dated_research.url, "Research index"),
+        (finding.url, snapshot),
+    ]), source=SOURCES[0])
+
+
 def test_research_quote_rejects_unobserved_elision(dated_research):
     finding = dated_research.findings[0]
     finding.evidence_quote = "Quoted...invented...page text"
@@ -382,6 +420,44 @@ def test_research_quote_rejects_unobserved_elision(dated_research):
             (dated_research.url, "Research index"),
             (finding.url, "Quoted page text"),
         ]), source=SOURCES[0])
+
+
+def test_ellipsized_table_date_is_verified_and_recorded(dated_research):
+    finding = dated_research.findings[0]
+    finding.date_evidence_quote = "Released ... 2026-09-15 (preview)"
+    evidence = workspace_evidence(snapshots=[
+        (SOURCES[0], "Research index"),
+        (finding.url, "Quoted page text\nReleased\nVersion 3.2\n2026-09-15 (preview)"),
+    ])
+
+    categories = verify_research_evidence(dated_research, evidence, source=SOURCES[0])
+
+    assert categories == ["date_evidence_quote"]
+
+
+def test_verified_research_records_ellipsis_quote_categories(dated_research):
+    finding = dated_research.findings[0]
+    finding.evidence_quote = "Quoted...page text"
+    finding.date_evidence_quote = "Released ... 2026-09-15"
+    categories = verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+        (SOURCES[0], "Research index"),
+        (finding.url, "Quoted page text\nReleased date 2026-09-15"),
+    ]), source=SOURCES[0])
+
+    assert categories == ["finding_evidence_quote", "date_evidence_quote"]
+
+
+def test_no_findings_records_ellipsized_limitation_category():
+    result = SiteResult(
+        site="Learn", url=SOURCES[0], findings=[],
+        limitations=["No supported change was found."],
+        limitation_evidence_quote="No matching ... updates are listed",
+    )
+    categories = verify_research_evidence(result, workspace_evidence(snapshots=[
+        (SOURCES[0], "No matching recent updates are listed"),
+    ]), source=SOURCES[0])
+
+    assert categories == ["limitation_evidence_quote"]
 
 
 @pytest.fixture
@@ -650,8 +726,8 @@ def test_three_source_research_and_synthesis_preserves_verified_results():
             "findings": [{
                 "title": "Learn change", "published_or_updated": "2025-03-19",
                 "url": SOURCES[0] + "example", "observed_change": "A change",
-                "why_it_matters": "Reason", "evidence_quote": "Learn feature text",
-                "date_evidence_quote": "Last updated on 03/19/2025",
+                "why_it_matters": "Reason", "evidence_quote": "Learn feature ... text",
+                "date_evidence_quote": "Last updated ... 03/19/2025",
             }],
         }),
         SiteResult.model_validate({
@@ -671,7 +747,7 @@ def test_three_source_research_and_synthesis_preserves_verified_results():
     ]
     snapshots = [
         [(SOURCES[0], "Index"), (SOURCES[0] + "example",
-                                 "Learn feature text\nLast updated on 03/19/2025")],
+                                 "Learn feature update text\nLast updated on 03/19/2025")],
         [(SOURCES[1], "Index"), (SOURCES[1] + "example",
                                  "Update feature text\nUpdated: October 2025")],
         [(SOURCES[2], "Index"), (SOURCES[2] + "example-repository",
@@ -697,6 +773,9 @@ def test_three_source_research_and_synthesis_preserves_verified_results():
         "date_not_verified"
     )
     assert artifacts["research-1-verification"]["status"] == "no_verified_findings"
+    assert artifacts["research-0-verification"]["ellipsis_quote_categories"] == [
+        "finding_evidence_quote", "date_evidence_quote",
+    ]
 
     runner.request.return_value = ({
         "research_topic": "Synthetic test", "research_window_start": since.isoformat(),
