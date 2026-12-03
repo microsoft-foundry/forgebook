@@ -6,6 +6,12 @@ A question can name one policy but describe another. Use hybrid search to give b
 **What it does:** Your application supplies embeddings to direct Search index and query APIs. It does not configure a Search vectorizer or use a Foundry IQ knowledge base.  
 **How to adapt:** Evaluate the three modes on labeled questions before choosing a dimension or deciding whether to add semantic ranking.
 
+**By the end, you can:**
+
+- Generate Microsoft Embedding 1 vectors for policy passages and search queries.
+- Compare keyword, vector, and hybrid rankings for a paraphrase and a question that names a policy code.
+- Decide when to try semantic reranking and when an exact policy-code filter is needed.
+
 **Difficulty:** Intermediate. **Time:** Allow about 20–40 minutes for first-time setup and role propagation and about 5 minutes to run the notebook once resources are ready. **Cost:** Eight embedding requests and six Search queries, plus two Search queries if you enable the optional semantic ranker. See [model pricing](https://learn.microsoft.com/azure/cosmos-db/gen-ai/microsoft-embedding-1#pricing) and [Search pricing](https://azure.microsoft.com/pricing/details/search/). A paid Search service can accrue charges even when idle.
 
 **Recipe contact:** [@farzad528](https://github.com/farzad528)  
@@ -15,7 +21,7 @@ A question can name one policy but describe another. Use hybrid search to give b
 
 1. Use Python 3.10 or later. [Sign in with the Azure CLI](https://learn.microsoft.com/cli/azure/authenticate-azure-cli) and select the subscription for your test.
 2. Register the inference provider in that subscription: `az provider register --namespace Microsoft.InferenceService --wait`. Ask a subscription administrator if you lack permission.
-3. In the Azure Cosmos DB portal, open **AI Capabilities > Embedding generation (Preview)** and enable it in a [supported region](https://learn.microsoft.com/azure/cosmos-db/gen-ai/microsoft-embedding-1#model-specifications). See [Azure CLI and Bicep setup](https://learn.microsoft.com/azure/cosmos-db/gen-ai/generate-embedding#enable-embedding-generation) for alternatives. Copy the inference endpoint, not the database endpoint.
+3. Enable embedding generation in a [supported region](https://learn.microsoft.com/azure/cosmos-db/gen-ai/microsoft-embedding-1#model-specifications) using the [Azure CLI or Bicep](https://learn.microsoft.com/azure/cosmos-db/gen-ai/generate-embedding#enable-embedding-generation). Alternatively, open your Azure Cosmos DB account in the Azure portal and select **AI Capabilities > Embedding generation (Preview)**. Copy the companion inference account's endpoint, not the Cosmos DB database endpoint.
 4. Choose a Foundry IQ (Azure AI Search) service with vector support and [role-based access enabled](https://learn.microsoft.com/azure/search/search-security-enable-roles). Basic is a starting point if you also want to try semantic ranking; verify feature availability and costs for your service.
 5. Grant **Embedding User** on the companion inference account, and **Search Service Contributor** plus **Search Index Data Contributor** on the Search service, to the CLI identity. Allow time for assignment changes to propagate. The notebook does not create services or change roles.
 6. Set `EMBEDDING_ENDPOINT` and `AZURE_SEARCH_ENDPOINT` before starting the kernel. If you use multiple Azure CLI subscriptions, optionally set `AZURE_SUBSCRIPTION_ID` to select the authorized subscription for both tokens. Install the tested dependencies in the notebook's Python environment:
@@ -105,7 +111,7 @@ with setup_step():
 
 ## Step 1: Embed one policy passage
 
-The [model API](https://learn.microsoft.com/azure/cosmos-db/gen-ai/microsoft-embedding-1#api-reference) accepts one input per request. Use `kind="text"` for passages and `kind="query"` for questions; both use the same model and dimensions. Run the first passage on its own, then reuse its vector in Step 3 rather than paying to embed it twice.
+The [model request limits](https://learn.microsoft.com/azure/cosmos-db/gen-ai/microsoft-embedding-1#request-limits) allow one text or query input per request. Use `kind="text"` for passages and `kind="query"` for questions; both use the same model and dimensions. Run the first passage on its own, then reuse its vector in Step 3 rather than paying to embed it twice.
 
 ```python
 documents = [
@@ -315,7 +321,9 @@ for label, question in queries:
 
 ## Step 5d: Optionally add semantic ranking
 
-Set `RUN_SEMANTIC_RANKER=1` before starting the kernel only if semantic ranking is already enabled and you're comfortable with its [separate billing](https://learn.microsoft.com/azure/search/semantic-how-to-enable-disable). Both hybrid calls use the same candidate settings, including the [recommended 50 vector candidates](https://learn.microsoft.com/azure/search/hybrid-search-how-to-query) for semantic ranking. The `semantic_query` adds the original question for reranking without changing the keyword or vector inputs. In this run, reranking moved `TRV-12` back to first for the code question. Use an equality filter when the named policy is the only eligible result.
+Try this step to see whether a second ranking pass improves the order of your hybrid results. Set `RUN_SEMANTIC_RANKER=1` before starting the kernel only if your Search service already has semantic ranking enabled and you accept its [separate billing](https://learn.microsoft.com/azure/search/semantic-how-to-enable-disable). Otherwise, leave it off.
+
+Both hybrid calls use the same candidate settings, including the [recommended 50 vector candidates](https://learn.microsoft.com/azure/search/hybrid-search-how-to-query) for semantic ranking. The `semantic_query` adds the original question for reranking without changing the keyword or vector inputs. In this run, reranking moved `TRV-12` back to first for the code question. Use an equality filter when the named policy is the only eligible result.
 
 ```python
 if RUN_SEMANTIC:
@@ -338,7 +346,7 @@ print("Azure clients closed.")
 
 ## Make it yours
 
-Reuse `embed_text`, `keyword_args`, `vector_query`, and `hybrid_search` with the configuration values above. Keep the model, dimensions, and index metric consistent. Use hybrid when the lexical signal improves results on labeled questions; keep vector-only where it meets your needs.
+Reuse `embed_text` for passages and queries. Keep the model, dimensions, and index metric consistent as you compare the three retrieval modes on labeled questions. Use hybrid when the lexical signal improves results; keep vector-only where it meets your needs. The `keyword_args`, `vector_query`, and `hybrid_search` helpers are a starting point. Add semantic reranking only if the resulting rankings justify the extra cost.
 
 | Sample choice | Change for your application |
 | --- | --- |
