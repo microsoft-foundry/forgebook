@@ -24,7 +24,15 @@ A question can name one policy but describe another. Use hybrid search to give b
 3. Enable embedding generation in a [supported region](https://learn.microsoft.com/azure/cosmos-db/gen-ai/microsoft-embedding-1#model-specifications) using the [Azure CLI or Bicep](https://learn.microsoft.com/azure/cosmos-db/gen-ai/generate-embedding#enable-embedding-generation). Alternatively, open your Azure Cosmos DB account in the Azure portal and select **AI Capabilities > Embedding generation (Preview)**. Copy the companion inference account's endpoint, not the Cosmos DB database endpoint.
 4. Choose a Foundry IQ (Azure AI Search) service with vector support and [role-based access enabled](https://learn.microsoft.com/azure/search/search-security-enable-roles). Basic is a starting point if you also want to try semantic ranking; verify feature availability and costs for your service.
 5. Grant **Embedding User** on the companion inference account, and **Search Service Contributor** plus **Search Index Data Contributor** on the Search service, to the CLI identity. Allow time for assignment changes to propagate. The notebook does not create services or change roles.
-6. Set `EMBEDDING_ENDPOINT` and `AZURE_SEARCH_ENDPOINT` before starting the kernel. If you use multiple Azure CLI subscriptions, optionally set `AZURE_SUBSCRIPTION_ID` to select the authorized subscription for both tokens. Install the tested dependencies in the notebook's Python environment:
+6. Set `EMBEDDING_ENDPOINT` and `AZURE_SEARCH_ENDPOINT` before starting the kernel. If you use multiple Azure CLI subscriptions, optionally set `AZURE_SUBSCRIPTION_ID` to select the authorized subscription for both tokens.
+
+   For `AZURE_SEARCH_ENDPOINT`, open your Search service in the Azure portal and copy **Url** from **Overview**. This is the Azure AI Search service URL, not the model inference endpoint. To get the same URL with the [Azure CLI](https://learn.microsoft.com/cli/azure/search/service#az-search-service-show), run:
+
+   ```bash
+   az search service show --resource-group "<resource-group>" --name "<search-service-name>" --query endpoint --output tsv
+   ```
+
+   Install the tested dependencies in the notebook's Python environment:
 
    ```text
    python -m pip install "azure-data-ai==1.1.0b1" "azure-search-documents==12.0.0" "azure-identity==1.26.0"

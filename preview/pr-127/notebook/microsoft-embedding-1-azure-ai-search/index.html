@@ -31,7 +31,11 @@
 </li>
 <li><p>Grant <strong>Embedding User</strong> on the companion inference account, and <strong>Search Service Contributor</strong> plus <strong>Search Index Data Contributor</strong> on the Search service, to the CLI identity. Allow time for assignment changes to propagate. The notebook does not create services or change roles.</p>
 </li>
-<li><p>Set <code>EMBEDDING_ENDPOINT</code> and <code>AZURE_SEARCH_ENDPOINT</code> before starting the kernel. If you use multiple Azure CLI subscriptions, optionally set <code>AZURE_SUBSCRIPTION_ID</code> to select the authorized subscription for both tokens. Install the tested dependencies in the notebook's Python environment:</p>
+<li><p>Set <code>EMBEDDING_ENDPOINT</code> and <code>AZURE_SEARCH_ENDPOINT</code> before starting the kernel. If you use multiple Azure CLI subscriptions, optionally set <code>AZURE_SUBSCRIPTION_ID</code> to select the authorized subscription for both tokens.</p>
+<p>For <code>AZURE_SEARCH_ENDPOINT</code>, open your Search service in the Azure portal and copy <strong>Url</strong> from <strong>Overview</strong>. This is the Azure AI Search service URL, not the model inference endpoint. To get the same URL with the <a href="https://learn.microsoft.com/cli/azure/search/service#az-search-service-show">Azure CLI</a>, run:</p>
+<pre><code class="language-bash">az search service show --resource-group "&lt;resource-group&gt;" --name "&lt;search-service-name&gt;" --query endpoint --output tsv
+</code></pre>
+<p>Install the tested dependencies in the notebook's Python environment:</p>
 <pre><code class="language-text">python -m pip install "azure-data-ai==1.1.0b1" "azure-search-documents==12.0.0" "azure-identity==1.26.0"
 </code></pre>
 </li>
