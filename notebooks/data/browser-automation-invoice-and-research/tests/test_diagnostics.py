@@ -10,6 +10,11 @@ from unittest.mock import Mock
 from openai import APIError, APIStatusError
 import pytest
 
+try:  # The OpenAI SDK's transport package was renamed from httpx to httpx2.
+    import httpx2 as sdk_httpx
+except ImportError:
+    import httpx as sdk_httpx
+
 from scripts.render_demo import render
 from scripts.summarize_run import summarize
 from scripts import diagnose_bat
@@ -224,13 +229,14 @@ def test_persisted_error_fields_redact_context_and_bound_messages(tmp_path, monk
     }}
     if kind == "api_large":
         body["error"]["extra"] = "x" * 8000
+    request = sdk_httpx.Request("POST", "https://example.invalid/v1/responses")
     if kind == "runtime":
         error = RuntimeError(message)
     elif kind in {"api", "api_large"}:
-        error = APIError(message, request=Mock(), body=body)
+        error = APIError(message, request=request, body=body)
     else:
-        response = SimpleNamespace(
-            request=Mock(), status_code=503, headers={"x-request-id": "correlation"},
+        response = sdk_httpx.Response(
+            503, headers={"x-request-id": "correlation"}, request=request,
         )
         error = APIStatusError(message, response=response, body=body)
 
