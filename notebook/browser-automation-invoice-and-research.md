@@ -25,13 +25,13 @@ For the offline cells, use Python 3.10+ and the included companion dependencies.
 
 The optional cloud run additionally requires:
 
-- An Azure subscription, Microsoft Foundry project, and compatible deployed model supporting PDF input, structured outputs, and the MCP integration. The source manuscript used `gpt-5.4-mini`; the deployment name is your own.
+- An Azure subscription, Microsoft Foundry project, and a currently available deployed model compatible with PDF input, structured outputs, and the MCP integration. The source manuscript's historical trial used `gpt-5.4-mini`; configure a compatible deployment available to your project.
 - A Playwright workspace supporting the remote MCP preview, and caller access to the Foundry project.
 - An authorized administrator to grant the project's managed identity **Playwright Workspace Contributor** at that workspace's resource scope. This recipe does not assume an untested narrower custom role works.
 - A project-managed-identity remote-tool connection and an HTTPS synthetic form you control. A cloud browser cannot reach your localhost.
 - Azure CLI sign-in to the intended tenant, a reviewed request budget, and separate authorization for setup, paid execution, and cleanup.
 
-Check current [remote MCP setup](https://learn.microsoft.com/azure/app-testing/playwright-cloud-browsers/quickstart-automate-browser-tasks-remote-mcp), [Foundry MCP support](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/model-context-protocol), and [model/region availability](https://learn.microsoft.com/azure/foundry/agents/concepts/limits-quotas-regions). Preview availability and service terms can change.
+Check current [remote MCP setup](https://learn.microsoft.com/azure/app-testing/playwright-cloud-browsers/quickstart-automate-browser-tasks-remote-mcp), [Foundry MCP support](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/model-context-protocol), the [model catalog](https://ai.azure.com/catalog/models/gpt-6-sol), and [model regional availability](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability). Preview availability and service terms can change.
 
 Prompt instructions and post-run URL checks are **not a preventive browser/network allowlist**. Credential-bearing sites, production payment/ERP endpoints, CAPTCHA handling, and consequential actions are out of scope.
 
@@ -147,7 +147,7 @@ print((recipe_root / 'instructions.md').read_text(encoding='utf-8'))
 
 Skip this section to remain fully offline. Setup creates or changes Azure resources and requires authorization; no setup command is run by this notebook.
 
-The `native-ga` route uses Foundry's GA Browser Automation Tool with a `PlaywrightWorkspace` connection. The separate `workspace-mcp` route uses Playwright Workspaces remote MCP with a `RemoteTool` connection and is preview. Select one route explicitly; a failure does not switch to the other. The verifier currently accepts page-provenance evidence only from `workspace-mcp`; it does not parse snapshot metadata from other routes, which therefore remain unverified. The required snapshot URL metadata has not been confirmed in a fresh live response; missing metadata fails verification.
+The `native-ga` route uses Foundry's GA Browser Automation Tool with a `PlaywrightWorkspace` connection. The separate `workspace-mcp` route uses Playwright Workspaces remote MCP with a `RemoteTool` connection and is preview. Select one route explicitly; a failure does not switch to the other. The verifier accepts page-provenance evidence only from `workspace-mcp`; it does not parse snapshot metadata from other routes, which therefore remain unverified. It requires the browser-observed URL from structured snapshot metadata (`structuredContent.current_url` or the appended `structuredResponse.result.url`) correlated to the same browser session, scoped navigation, and session closure. Missing or mismatched URL/session metadata fails verification.
 
 
 | Property | Required value |
@@ -289,9 +289,11 @@ print('\n'.join(SOURCES))
 
 ### Keep observations, interpretation, and limitations distinct
 
-`research_all` runs one task per source using a semaphore of two. `verify_site` checks the HTTPS host/path, direct URLs, date window, and explicit limitations. Evidence verification requires a structured browser-observed `current_url` from a `browser_snapshot`, not a requested navigation URL or text found on the page. A finding's direct URL, content quote, and publication/update excerpt must appear together in that same snapshot; the browser session and all observed destinations must remain in scope.
+`research_all` runs one task per source using a semaphore of two. `verify_site` checks the HTTPS host/path, direct URLs, date window, and explicit limitations. Evidence verification requires the structured browser-observed URL (`structuredContent.current_url` or appended `structuredResponse.result.url`) from a `browser_snapshot`, correlated to the same closed browser session—not a requested navigation URL or text found on the page. A finding's direct URL, content quote, and publication/update excerpt must appear together in that same snapshot; the browser session and all observed destinations must remain in scope.
 
-A finding contains `title`, `published_or_updated`, `url`, `observed_change`, `why_it_matters`, `evidence_quote`, and nullable `date_evidence_quote`. A claimed date must be within the requested window through today and match a copied Published, Updated, or Released statement. The parser supports ISO `YYYY-MM-DD` and English month-name dates with a day and four-digit year. Missing, ambiguous, or unsupported dating requires `date_not_verified`, a null date excerpt, and a limitation saying it is not a verified in-window change. Such findings receive `no_verified_findings`, not a verified-change status. Organization activity, an event date, a footer, or a catalog month alone is insufficient. Unsupported dated claims fail explicitly rather than being silently corrected.
+A finding contains `title`, `published_or_updated`, `url`, `observed_change`, `why_it_matters`, `evidence_quote`, and nullable `date_evidence_quote`. A claimed date must be within the requested window through today and match a copied Published, Updated, or Released statement. The parser supports ISO `YYYY-MM-DD` and English month-name dates with a day and four-digit year; labeled `MM/DD/YYYY` is supported only for Microsoft Learn. Month-only, malformed, impossible, and other noncanonical model dates are recorded as `date_not_verified`, with a null date excerpt and a limitation saying the date is not verified as a complete in-window date; no day is inferred. Such findings receive `no_verified_findings`, not a verified-change status. Organization activity, an event date, a footer, or a catalog month alone is insufficient. A valid dated claim without matching evidence fails explicitly rather than being silently corrected.
+
+An ellipsis can join exact quote fragments only when the normalized gap in the browser snapshot is at most 160 characters. The same bound applies between a publication-date label and its value. The per-source verification artifact records which quote categories used ellipses, without copying quote text.
 
 When `findings=[]`, the result must also include `limitation_evidence_quote`, copied from the observed result page. The verifier requires the quote and result URL in an in-scope, same-session snapshot. A limitation string alone does not establish that the source was inspected.
 
@@ -365,7 +367,7 @@ else:
 
 ## 7. Review evidence, not just a successful response
 
-`ARTIFACT_DIR` receives the draft, independent verification, `research-0.json` through `research-2.json`, `web-change-report.json`, sanitized original response/tool items, request reservations, usage when supplied, and cleanup records.
+`ARTIFACT_DIR` receives the draft, independent verification, raw `research-0.json` through `research-2.json`, normalized `research-0-verified-result.json` through `research-2-verified-result.json`, per-source verification records, `web-change-report.json`, sanitized original response/tool items, request reservations, usage when supplied, and cleanup records.
 
 | Evidence | What it establishes | What it does not establish |
 | --- | --- | --- |
