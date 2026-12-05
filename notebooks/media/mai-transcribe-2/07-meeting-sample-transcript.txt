@@ -1,0 +1,16 @@
+Sample meeting: Q3 budget review
+
+Source recording: Microsoft AI, MAI-Transcribe-2
+https://microsoft.ai/models/mai-transcribe-2/
+https://microsoft.ai/wp-content/uploads/2026/09/meeting_b.m4a
+
+Verbatim transcript returned by MAI-Transcribe-2 for the bundled recording.
+Speaker turns are separated for readability; no speaker identity is asserted.
+
+Uh, let's start with the Q3 budget review. I sent the updated spreadsheet this morning. Did everyone get a chance to look at it?
+
+I did. The travel line item looks high to me. Um, can we revisit that before we approve?
+
+Yeah, sure. I think two of those trips could be moved to virtual. That would bring it in line with last quarter.
+
+Agreed. Okay, well, let's flag it for revision before the final sign off.

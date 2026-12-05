@@ -19,11 +19,9 @@ export async function GET(context: APIContext) {
     return db - da;
   });
 
-  // Derive lastBuildDate from most recent entry
-  const latestDate = sorted.find((n) => n.data.date)?.data.date;
-  const lastBuildDate = latestDate
-    ? new Date(latestDate).toUTCString()
-    : new Date().toUTCString();
+  const lastBuildDate = new Date().toUTCString();
+  const escapeXmlText = (value: string) =>
+    value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
   return rss({
     title: SITE.name,
@@ -31,6 +29,7 @@ export async function GET(context: APIContext) {
     site: siteWithBase,
     xmlns: {
       atom: "http://www.w3.org/2005/Atom",
+      dc: "http://purl.org/dc/elements/1.1/",
     },
     items: sorted.map((notebook) => {
       // Resolve author display names from authors.yaml
@@ -49,7 +48,7 @@ export async function GET(context: APIContext) {
         link: new URL(withBase(`/notebook/${notebook.data.slug}/`), siteUrl)
           .href,
         categories: notebook.data.tags || [],
-        author: authorNames,
+        customData: `<dc:creator>${escapeXmlText(authorNames)}</dc:creator>`,
       };
     }),
     customData: `<language>en-us</language>

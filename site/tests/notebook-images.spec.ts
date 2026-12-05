@@ -1,11 +1,12 @@
 import { test, expect } from "@playwright/test";
+import { sitePath } from "./site-path";
 
-const NOTEBOOK = "/forgebook/notebook/foundry-agent-part-1";
-const VIDEO_NOTEBOOK = "/forgebook/notebook/sora-video-generation-rest-api";
+const NOTEBOOK = sitePath("/notebook/foundry-agent-part-1/");
+const VIDEO_NOTEBOOK = sitePath("/notebook/sora-video-generation-rest-api/");
 
 test.describe("Notebook Images", () => {
   test("OYD migration diagram and editable source resolve under the site base", async ({ page, baseURL }) => {
-    const basePath = new URL(baseURL ?? "http://localhost:4321/forgebook").pathname.replace(/\/+$/, "");
+    const basePath = new URL(baseURL ?? "http://localhost:4321/forgebook/").pathname.replace(/\/+$/, "");
     const mediaPath = `${basePath}/notebook/media/migrate-oyd-to-foundry-iq/01-oyd-migration-decision-tree`;
     await page.goto(`${basePath}/notebook/migrate-oyd-to-foundry-iq/`);
 
@@ -27,7 +28,7 @@ test.describe("Notebook Images", () => {
   });
 
   test("interactive explainer links resolve under the site base", async ({ page, baseURL }) => {
-    const basePath = new URL(baseURL ?? "http://localhost:4321/forgebook").pathname.replace(/\/+$/, "");
+    const basePath = new URL(baseURL ?? "http://localhost:4321/forgebook/").pathname.replace(/\/+$/, "");
     const explainerPath = `${basePath}/notebook/media/acu-dynamic-hitl/dynamic-hitl-explainer.html`;
     await page.goto(`${basePath}/notebook/acu-dynamic-hitl/`);
 

@@ -6,20 +6,19 @@ const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:4321/forgeb
 // /forgebook/preview/pr-123). Derived from baseURL so the preview server and
 // the test runner always agree, regardless of how the workflow set the URL.
 const basePath = new URL(baseURL).pathname.replace(/\/+$/, "") || "/";
+const previewPort = new URL(baseURL).port || "4321";
 
 const fakeAppInsights =
-  "PUBLIC_APP_INSIGHTS_CONNECTION_STRING='InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://fake-ai.test'";
+  "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://fake-ai.test";
 
-// In CI the workflow already runs `npm run build`, so only start the preview
-// server — rebuilding here is what blew past the old 120s webServer timeout.
-// ASTRO_BASE is passed so `astro preview` serves under the same base the tests
-// request. Locally we build first since no prior build exists.
+// In CI the workflow already builds the site; locally build before starting preview.
 const previewCommand = process.env.CI
-  ? `ASTRO_BASE='${basePath}' npm run preview`
-  : `${fakeAppInsights} npm run build && npm run preview`;
+  ? `npm run preview -- --port ${previewPort}`
+  : `npm run build && npm run preview -- --port ${previewPort}`;
 
 export default defineConfig({
   testDir: "./tests",
+  testIgnore: "**/*.test.mjs",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
@@ -47,11 +46,26 @@ export default defineConfig({
       name: "desktop",
       use: { ...devices["Desktop Chrome"] },
     },
+    {
+      name: "desktop-firefox",
+      testMatch: [/accessibility\.spec\.ts/, /navigation\.spec\.ts/, /search\.spec\.ts/],
+      use: { browserName: "firefox", ...devices["Desktop Firefox"] },
+    },
+    {
+      name: "desktop-webkit",
+      testMatch: [/accessibility\.spec\.ts/, /navigation\.spec\.ts/, /search\.spec\.ts/],
+      use: { browserName: "webkit", ...devices["Desktop Safari"] },
+    },
   ],
   webServer: {
     command: previewCommand,
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 180000,
+    env: {
+      ASTRO_BASE: basePath,
+      PUBLIC_APP_INSIGHTS_CONNECTION_STRING:
+        process.env.PUBLIC_APP_INSIGHTS_CONNECTION_STRING ?? fakeAppInsights,
+    },
   },
 });

@@ -207,15 +207,14 @@ const keywords = [...SITE.keywords, ...tags].join(", ");
       });
     </script>
 
-    <!-- WebMCP: expose Forgebook tools to browser agents (W3C spec) and legacy WebMCP widget -->
+    <!-- WebMCP: expose Forgebook tools to browser agents (W3C spec) -->
     <script is:inline>
       (function () {
         var basePath = document.querySelector('meta[name="base-url"]')?.content || '/forgebook';
 
         // --- Shared tool definitions ---
-        // Each tool works with both the W3C document.modelContext API and the
-        // jasonjmcghee/WebMCP widget fallback. The execute callback receives
-        // structured input and reuses existing client-side page state.
+        // Registered through the W3C document.modelContext API. The execute
+        // callback receives structured input and reuses client-side page state.
 
         var tools = [
           {
@@ -227,7 +226,7 @@ const keywords = [...SITE.keywords, ...tags].join(", ");
             execute: function () {
               var cards = document.querySelectorAll('[data-notebook-slug]');
               if (cards.length === 0) {
-                return "No recipe cards found on this page. Navigate to the homepage first.";
+                return "Recipe discovery is available from the Forgebook homepage. Navigate there to list recipes.";
               }
               var recipes = [];
               cards.forEach(function (card) {
@@ -257,6 +256,9 @@ const keywords = [...SITE.keywords, ...tags].join(", ");
             execute: function (input) {
               var q = (input.query || '').toLowerCase();
               var cards = document.querySelectorAll('[data-notebook-slug]');
+              if (cards.length === 0) {
+                return "Recipe search is available from the Forgebook homepage. Navigate there to search recipes.";
+              }
               var results = [];
               cards.forEach(function (card) {
                 var title = (card.getAttribute('data-notebook-title') || card.querySelector('h3, h2')?.textContent || '').toLowerCase();
@@ -327,37 +329,34 @@ const keywords = [...SITE.keywords, ...tags].join(", ");
           }
         ];
 
-        function toToolResult(result) {
-          if (result && typeof result === 'object' && Array.isArray(result.content)) {
-            return result;
-          }
-
-          return {
-            content: [
-              {
-                type: 'text',
-                text: typeof result === 'string' ? result : JSON.stringify(result, null, 2)
-              }
-            ]
-          };
-        }
-
-        function registerNativeTools(modelContext, label) {
-          tools.forEach(function (t) {
-            try {
-              modelContext.registerTool({
+        function registerNativeTools(modelContext) {
+          var registrations = Promise.allSettled(tools.map(async function (t) {
+            return modelContext.registerTool({
                 name: t.name,
                 title: t.title,
                 description: t.description,
                 inputSchema: t.inputSchema,
                 annotations: t.annotations,
-                execute: async function (input) {
-                  return toToolResult(await Promise.resolve(t.execute(input || {})));
+                execute: function (input) {
+                  return Promise.resolve(t.execute(input || {}));
                 }
               });
+          }));
+
+          if (typeof modelContext.waitForToolsUntil === 'function') {
+            try {
+              modelContext.waitForToolsUntil(registrations);
             } catch (e) {
-              console.warn('[WebMCP/' + label + '] Failed to register tool "' + t.name + '":', e);
+              console.warn('[WebMCP/document.modelContext] Failed to signal tool readiness:', e);
             }
+          }
+
+          registrations.then(function (results) {
+            results.forEach(function (result, index) {
+              if (result.status === 'rejected') {
+                console.warn('[WebMCP/document.modelContext] Failed to register tool "' + tools[index].name + '":', result.reason);
+              }
+            });
           });
         }
 
@@ -366,46 +365,8 @@ const keywords = [...SITE.keywords, ...tags].join(", ");
         // Spec: https://webmachinelearning.github.io/webmcp/
         // ---------------------------------------------------------------
         if (typeof document !== 'undefined' && document.modelContext && typeof document.modelContext.registerTool === 'function') {
-          registerNativeTools(document.modelContext, 'document.modelContext');
-        } else if (typeof navigator !== 'undefined' && navigator.modelContext && typeof navigator.modelContext.registerTool === 'function') {
-          // Compatibility fallback for older browser prototypes that exposed
-          // WebMCP on navigator instead of document.
-          registerNativeTools(navigator.modelContext, 'navigator.modelContext');
+          registerNativeTools(document.modelContext);
         }
-
-        // ---------------------------------------------------------------
-        // Legacy WebMCP widget (jasonjmcghee/WebMCP) — fallback for
-        // environments without native browser agent support.
-        // Loaded async; tools registered on script load.
-        // ---------------------------------------------------------------
-        window.__forgebook_tools = tools;
-      })();
-    </script>
-    <script is:inline define:vars={{ webmcpSrc: withBase("/webmcp.js") }}>
-      (function () {
-        var s = document.createElement('script');
-        s.src = webmcpSrc;
-        s.onload = function () {
-          if (typeof WebMCP === 'undefined' || !window.__forgebook_tools) return;
-          var mcp = new WebMCP({
-            color: '#6366f1',
-            position: 'bottom-right',
-            size: '28px',
-            padding: '16px'
-          });
-          window.__forgebook_tools.forEach(function (t) {
-            mcp.registerTool(
-              t.name,
-              t.description,
-              t.inputSchema,
-              function (args) {
-                var result = t.execute(args || {});
-                return toToolResult(result);
-              }
-            );
-          });
-        };
-        document.head.appendChild(s);
       })();
     </script>
   </body>

@@ -1,0 +1,22 @@
+Microsoft AI media attribution
+
+meeting_b.m4a in the recipe's data directory and 07-meeting-sample.m4a in this
+directory are identical copies of Microsoft AI's MAI-Transcribe-2 meeting
+demonstration recording.
+
+Source page: https://microsoft.ai/models/mai-transcribe-2/
+Recording: https://microsoft.ai/wp-content/uploads/2026/09/meeting_b.m4a
+SHA-256: b04a54ce0edfb335733f7e1c10ce252ad82c1b7f9e020e2a64d2fe3bbb345f88
+
+The notebook converts the recording to a temporary mono 16-kHz PCM WAV for
+transcription. 07-meeting-sample-transcript.txt provides a text alternative.
+
+05-meeting-app-workflow.mp4 and 05-meeting-app-workflow.vtt are a screen
+recording and captions of the recipe app transcribing the recording's opening
+15 seconds, downloading that captured audio, and transcribing it as a file.
+
+06-mai-fleurs-wer.png is a capture of the FLEURS word error rate chart from
+https://microsoft.ai/models/mai-transcribe-2/, accessed November 23, 2026.
+
+These Microsoft media assets retain their original reuse terms. The
+repository's software license does not replace those terms.

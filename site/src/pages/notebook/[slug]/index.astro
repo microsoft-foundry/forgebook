@@ -157,6 +157,59 @@ function tagColor(tag: string): string {
 
   .dark .notebook-content pre {
     box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 8%, transparent);
+    color-scheme: dark;
+  }
+
+  /* Chromium 121+ ignores ::-webkit-scrollbar when standard scrollbar properties are set,
+     so Firefox gets the standard properties and Chromium/WebKit keep the corner inset. */
+  .notebook-content pre {
+    --code-scrollbar-thumb: color-mix(in srgb, var(--accent-brand) 30%, var(--neutral-fg-3));
+    --code-scrollbar-thumb-hover: var(--accent-brand);
+  }
+
+  .notebook-content pre::-webkit-scrollbar {
+    height: 0.625rem;
+    background: transparent;
+  }
+
+  .notebook-content pre::-webkit-scrollbar-track {
+    background: transparent;
+    margin-inline: 0.75rem;
+  }
+
+  .notebook-content pre::-webkit-scrollbar-thumb {
+    background-color: var(--code-scrollbar-thumb);
+    background-clip: padding-box;
+    border: 3px solid transparent;
+    border-radius: 9999px;
+  }
+
+  .notebook-content pre::-webkit-scrollbar-thumb:hover,
+  .notebook-content pre:focus-visible::-webkit-scrollbar-thumb {
+    background-color: var(--code-scrollbar-thumb-hover);
+  }
+
+  .notebook-content pre::-webkit-scrollbar-button,
+  .notebook-content pre::-webkit-scrollbar-corner {
+    display: none;
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .notebook-content pre {
+      scrollbar-width: thin;
+      scrollbar-color: var(--code-scrollbar-thumb) transparent;
+    }
+  }
+
+  .high-contrast .notebook-content pre {
+    --code-scrollbar-thumb: var(--hc-border);
+    --code-scrollbar-thumb-hover: var(--hc-link);
+  }
+
+  @media (forced-colors: active) {
+    .notebook-content pre::-webkit-scrollbar-thumb {
+      background-color: CanvasText;
+    }
   }
 
   .notebook-content pre code {

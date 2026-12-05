@@ -299,6 +299,20 @@
     - intelligent-document-processing
     - forward-deployed-engineering
 
+- slug: mai-transcribe-2
+  path: notebooks/mai-transcribe-2.ipynb
+  title: "Run live and fast transcription with MAI models"
+  description: "Use MAI-Transcribe-2-Streaming for live captions and MAI-Transcribe-2 for meeting transcription, with diarization, timestamps, and phrase-list guidance."
+  date: "2026-10-29"
+  authors:
+    - github: nicholasdbrady
+  tags:
+    - models
+    - audio
+    - speech
+    - transcription
+    - mai
+
 - slug: copilot-harness-foundry-fabric-iq
   path: notebooks/copilot-harness-foundry-fabric-iq.ipynb
   title: "Build a customer brief with Copilot harness and Microsoft IQ"
@@ -330,3 +344,19 @@
     - mcp
     - structured-outputs
     - responsible-ai
+
+- slug: microsoft-embedding-1-azure-ai-search
+  path: notebooks/microsoft-embedding-1-azure-ai-search.ipynb
+  title: "Use Microsoft Embedding 1 with Foundry IQ (Azure AI Search)"
+  description: "Generate Microsoft Embedding 1 vectors through Azure Cosmos DB inference and compare keyword, vector, and hybrid search in Foundry IQ (Azure AI Search)."
+  authors:
+    - github: farzad528
+  tags:
+    - iq
+    - models
+    - inference
+    - embeddings
+    - retrieval
+    - indexes
+    - azure-ai-search
+    - python-sdk
