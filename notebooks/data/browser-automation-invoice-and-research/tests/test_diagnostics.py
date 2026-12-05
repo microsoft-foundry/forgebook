@@ -10,17 +10,25 @@ from unittest.mock import Mock
 from openai import APIError, APIStatusError
 import pytest
 
+try:  # The OpenAI SDK's transport package was renamed from httpx to httpx2.
+    import httpx2 as sdk_httpx
+except ImportError:
+    import httpx as sdk_httpx
+
 from scripts.render_demo import render
 from scripts.summarize_run import summarize
 from scripts import diagnose_bat
 from scripts.diagnose_bat import require_validation_gate
-from bat_recipe.paths import ASSETS, CHECKOUT_ROOT, RECIPE_ROOT
+from bat_recipe.browser_evidence import _snapshot_output, browser_observations
 from bat_recipe.contracts import Invoice, ProbeResult, SiteResult, SOURCES
+from bat_recipe.paths import ASSETS, CHECKOUT_ROOT, RECIPE_ROOT
 from bat_recipe.evidence import (
     verify_invoice_evidence, verify_probe, verify_research_evidence, verify_workspace_sessions,
     verify_navigation_scope,
 )
-from bat_recipe.workflows import draft_invoice, research_all
+from bat_recipe.workflows import (
+    draft_invoice, merge_research, normalize_research_dates, research_all, research_task,
+)
 from bat_recipe.runner import (
     RequestBudget, Runner, ServiceResponseError, correlation_headers, reconcile_tool_items,
     verify_browser_outputs,
@@ -77,6 +85,32 @@ def test_probe_claims_without_real_readback_rejected(page, marker, evidence):
                      "https://demo.example/form", "expected")
 
 
+@pytest.mark.parametrize("stream", [True, False])
+def test_request_parses_only_the_final_assistant_message(tmp_path, monkeypatch, stream):
+    runner = fake_runner(tmp_path, monkeypatch, output="unused", stream=stream)
+    view_message = "Live View: https://live.playwright.microsoft.com/#lv=private"
+    final_json = '{"status":"final answer"}'
+    runner.response.output.extend([
+        Item({
+            "id": "view-message", "type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": view_message}],
+        }),
+        Item({
+            "id": "final-message", "type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": final_json}],
+        }),
+    ])
+    runner.response.output_text = f"{view_message}\n{final_json}"
+
+    result, _ = runner.request(
+        "final-message", browser=False, stream_response=stream, input="return JSON",
+    )
+
+    assert result == {"status": "final answer"}
+    response_items = (tmp_path / "final-message-response-items.json").read_text()
+    assert "private" not in response_items
+
+
 def test_actual_marker_readback():
     verify_probe(ProbeResult(page_url="https://demo.example/form", marker="expected"),
                  workspace_evidence(snapshots=[
@@ -118,7 +152,8 @@ def test_marker_is_rendered_without_modifying_source(tmp_path):
 class Item:
     def __init__(self, data):
         self.data = data
-        self.type = data["type"]
+        for key, value in data.items():
+            setattr(self, key, value)
 
     def model_dump(self, **kwargs):
         return self.data
@@ -134,9 +169,13 @@ def fake_runner(tmp_path, monkeypatch, *, output, stream):
     runner.log_lock = threading.Lock()
     response = SimpleNamespace(
         id="response-one", status="completed", usage=None,
-        output=[Item(item) for item in tool_items(output)],
+        output=[Item(item) for item in tool_items(output)] + [Item({
+            "id": "default-message", "type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": '{"marker":"actual"}'}],
+        })],
         output_text='{"marker":"actual"}',
     )
+    runner.response = response
     parsed = (nullcontext([SimpleNamespace(type="response.completed", response=response)])
               if stream else response)
     raw = SimpleNamespace(headers={"x-request-id": "correlation", "Authorization": "secret"},
@@ -190,13 +229,14 @@ def test_persisted_error_fields_redact_context_and_bound_messages(tmp_path, monk
     }}
     if kind == "api_large":
         body["error"]["extra"] = "x" * 8000
+    request = sdk_httpx.Request("POST", "https://example.invalid/v1/responses")
     if kind == "runtime":
         error = RuntimeError(message)
     elif kind in {"api", "api_large"}:
-        error = APIError(message, request=Mock(), body=body)
+        error = APIError(message, request=request, body=body)
     else:
-        response = SimpleNamespace(
-            request=Mock(), status_code=503, headers={"x-request-id": "correlation"},
+        response = sdk_httpx.Response(
+            503, headers={"x-request-id": "correlation"}, request=request,
         )
         error = APIStatusError(message, response=response, body=body)
 
@@ -323,6 +363,109 @@ def test_research_claim_requires_actual_quote_and_url():
     ]), source=SOURCES[0])
 
 
+def test_research_quote_matches_wrapped_or_explicitly_elided_snapshot_text(dated_research):
+    finding = dated_research.findings[0]
+    finding.evidence_quote = "Quoted...page text"
+    finding.published_or_updated = "date_not_verified"
+    finding.date_evidence_quote = None
+    dated_research.limitations = ["Publication date not verified."]
+
+    verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+        (dated_research.url, "Research index"),
+        (finding.url, "Quoted\npage text"),
+    ]), source=SOURCES[0])
+
+
+@pytest.mark.parametrize(("gap", "accepted"), [(160, True), (161, False)])
+def test_research_quote_ellipsis_gap_is_bounded(dated_research, gap, accepted):
+    finding = dated_research.findings[0]
+    finding.evidence_quote = "Quoted...page text"
+    finding.published_or_updated = "date_not_verified"
+    finding.date_evidence_quote = None
+    dated_research.limitations = ["Publication date not verified."]
+    unrelated = (" unrelated passage" * (gap // 18 + 1))[:gap]
+    evidence = workspace_evidence(snapshots=[
+        (dated_research.url, "Research index"),
+        (finding.url, "Quoted" + unrelated + "page text"),
+    ])
+
+    if accepted:
+        verify_research_evidence(dated_research, evidence, source=SOURCES[0])
+    else:
+        with pytest.raises(ValueError, match="direct-page snapshot"):
+            verify_research_evidence(dated_research, evidence, source=SOURCES[0])
+
+
+@pytest.mark.parametrize(("quote", "snapshot"), [
+    ("Quoted...page text", "Quoted" + ("x" * 161) + "Quoted page text"),
+    ("Quoted...middle...page text",
+     "Quoted middle" + ("x" * 151) + "middle" + ("z" * 10) + "page text"),
+])
+def test_research_quote_uses_a_nearby_repeated_fragment(dated_research, quote, snapshot):
+    finding = dated_research.findings[0]
+    finding.evidence_quote = quote
+    finding.published_or_updated = "date_not_verified"
+    finding.date_evidence_quote = None
+    dated_research.limitations = ["Publication date not verified."]
+
+    verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+        (dated_research.url, "Research index"),
+        (finding.url, snapshot),
+    ]), source=SOURCES[0])
+
+
+def test_research_quote_rejects_unobserved_elision(dated_research):
+    finding = dated_research.findings[0]
+    finding.evidence_quote = "Quoted...invented...page text"
+    finding.published_or_updated = "date_not_verified"
+    finding.date_evidence_quote = None
+    dated_research.limitations = ["Publication date not verified."]
+
+    with pytest.raises(ValueError, match="direct-page snapshot"):
+        verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+            (dated_research.url, "Research index"),
+            (finding.url, "Quoted page text"),
+        ]), source=SOURCES[0])
+
+
+def test_ellipsized_table_date_is_verified_and_recorded(dated_research):
+    finding = dated_research.findings[0]
+    finding.date_evidence_quote = "Released ... 2026-09-15 (preview)"
+    evidence = workspace_evidence(snapshots=[
+        (SOURCES[0], "Research index"),
+        (finding.url, "Quoted page text\nReleased\nVersion 3.2\n2026-09-15 (preview)"),
+    ])
+
+    categories = verify_research_evidence(dated_research, evidence, source=SOURCES[0])
+
+    assert categories == ["date_evidence_quote"]
+
+
+def test_verified_research_records_ellipsis_quote_categories(dated_research):
+    finding = dated_research.findings[0]
+    finding.evidence_quote = "Quoted...page text"
+    finding.date_evidence_quote = "Released ... 2026-09-15"
+    categories = verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+        (SOURCES[0], "Research index"),
+        (finding.url, "Quoted page text\nReleased date 2026-09-15"),
+    ]), source=SOURCES[0])
+
+    assert categories == ["finding_evidence_quote", "date_evidence_quote"]
+
+
+def test_no_findings_records_ellipsized_limitation_category():
+    result = SiteResult(
+        site="Learn", url=SOURCES[0], findings=[],
+        limitations=["No supported change was found."],
+        limitation_evidence_quote="No matching ... updates are listed",
+    )
+    categories = verify_research_evidence(result, workspace_evidence(snapshots=[
+        (SOURCES[0], "No matching recent updates are listed"),
+    ]), source=SOURCES[0])
+
+    assert categories == ["limitation_evidence_quote"]
+
+
 @pytest.fixture
 def dated_research():
     return SiteResult.model_validate({
@@ -347,6 +490,55 @@ def test_research_date_is_supported_by_direct_page_excerpt(dated_research, state
         (SOURCES[0], "Research index"),
         (finding.url, f"{finding.evidence_quote}\n{statement}"),
     ]), source=SOURCES[0])
+
+
+def test_learn_labeled_numeric_date_is_supported(dated_research):
+    finding = dated_research.findings[0]
+    finding.date_evidence_quote = "Last updated on 09/15/2026"
+    verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+        (SOURCES[0], "Research index"),
+        (finding.url, f"{finding.evidence_quote}\n{finding.date_evidence_quote}"),
+    ]), source=SOURCES[0])
+
+
+@pytest.mark.parametrize("statement", [
+    "Updated: 09/31/2026", "Updated: 9/15/2026", "Updated: 09/15/2026/01",
+    "Conference starts 09/15/2026",
+])
+def test_learn_rejects_invalid_or_unlabeled_numeric_date(dated_research, statement):
+    finding = dated_research.findings[0]
+    finding.date_evidence_quote = statement
+    with pytest.raises(ValueError, match="Research date"):
+        verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+            (SOURCES[0], "Research index"),
+            (finding.url, f"{finding.evidence_quote}\n{statement}"),
+        ]), source=SOURCES[0])
+
+
+@pytest.mark.parametrize("source", [SOURCES[1], SOURCES[2]])
+def test_numeric_date_is_not_accepted_for_other_sources(dated_research, source):
+    dated_research.url = source
+    finding = dated_research.findings[0]
+    finding.url = source + "example"
+    finding.date_evidence_quote = "Updated: 09/15/2026"
+    with pytest.raises(ValueError, match="Research date"):
+        verify_research_evidence(dated_research, workspace_evidence(snapshots=[
+            (source, "Research index"),
+            (finding.url, f"{finding.evidence_quote}\n{finding.date_evidence_quote}"),
+        ]), source=source)
+
+
+@pytest.mark.parametrize("value", [
+    "November 2026", "2026-02-30", "20260915", "2026-9-15", "",
+])
+def test_invalid_model_dates_become_explicitly_unverified(dated_research, value):
+    dated_research.findings[0].published_or_updated = value
+    normalized = normalize_research_dates(dated_research)
+    assert normalized.findings[0].published_or_updated == "date_not_verified"
+    assert normalized.findings[0].date_evidence_quote is None
+    assert any("not verified" in item for item in normalized.limitations)
+    assert dated_research.findings[0].published_or_updated == value
+    assert dated_research.findings[0].date_evidence_quote == "Updated: 2026-09-15"
 
 
 @pytest.mark.parametrize("statement,observed", [
@@ -390,6 +582,53 @@ def test_empty_research_requires_source_quote_and_observed_url():
     verify_research_evidence(result, workspace_evidence(snapshots=[
         (SOURCES[0], "No matching updates are listed on this page."),
     ]), source=SOURCES[0])
+
+
+def test_empty_research_quote_must_be_on_reported_page():
+    source = SOURCES[2]
+    page = source + "example-repository"
+    result = SiteResult(
+        site="GitHub", url=source, findings=[],
+        limitations=["No supported change was found."],
+        limitation_evidence_quote="No releases were listed.",
+    )
+    evidence = workspace_evidence(snapshots=[
+        (source, "Organization index"),
+        (page, "No releases were listed."),
+    ])
+    with pytest.raises(ValueError, match="URL must match.*limitation quote"):
+        verify_research_evidence(result, evidence, source=source)
+    result.url = page
+    verify_research_evidence(result, evidence, source=source)
+
+
+def test_research_all_identifies_wrong_page_without_exposing_other_details():
+    def browser_task(case, task, model):
+        index = int(case.rsplit("-", 1)[1])
+        source = SOURCES[index]
+        result = SiteResult(
+            site=source, url=source, findings=[],
+            limitations=["No supported change was found."],
+            limitation_evidence_quote="No releases were listed.",
+        )
+        snapshots = [(source, "No releases were listed.")]
+        if index == 2:
+            snapshots = [
+                (source, "Organization index"),
+                (source + "example-repository", "No releases were listed."),
+            ]
+        return result, workspace_evidence(snapshots=snapshots)
+
+    runner = SimpleNamespace(browser_task=browser_task, write=Mock())
+    with pytest.raises(RuntimeError, match=r"research-2: .*URL must match.*limitation quote"):
+        asyncio.run(research_all(runner, date(2025, 1, 1)))
+
+
+def test_research_prompt_binds_no_findings_quote_to_result_url():
+    prompt = research_task(SOURCES[2], date(2025, 1, 1))
+    assert "url to the browser-observed URL of the exact snapshot" in prompt
+    assert "MM/DD/YYYY" not in prompt
+    assert "MM/DD/YYYY" in research_task(SOURCES[0], date(2025, 1, 1))
 
 
 def test_snapshot_url_cannot_be_inferred_from_page_text_or_navigation():
@@ -477,10 +716,83 @@ def test_undated_research_is_not_logged_as_verified_in_window():
     results = asyncio.run(research_all(runner, date(2026, 9, 1)))
     assert len(results) == 3
     for call in runner.write.call_args_list:
+        if not call.args[0].endswith("-verification"):
+            continue
         proof = call.args[1]
         assert proof["status"] == "no_verified_findings"
         assert proof["publication_dates_verified"] is False
         assert proof["limitations"]
+
+
+def test_three_source_research_and_synthesis_preserves_verified_results():
+    since = date(2025, 1, 1)
+    raw_results = [
+        SiteResult.model_validate({
+            "site": "Learn", "url": SOURCES[0], "limitations": [],
+            "findings": [{
+                "title": "Learn change", "published_or_updated": "2025-03-19",
+                "url": SOURCES[0] + "example", "observed_change": "A change",
+                "why_it_matters": "Reason", "evidence_quote": "Learn feature ... text",
+                "date_evidence_quote": "Last updated ... 03/19/2025",
+            }],
+        }),
+        SiteResult.model_validate({
+            "site": "Updates", "url": SOURCES[1], "limitations": [],
+            "findings": [{
+                "title": "Update", "published_or_updated": "October 2025",
+                "url": SOURCES[1] + "example", "observed_change": "An update",
+                "why_it_matters": "Reason", "evidence_quote": "Update feature text",
+                "date_evidence_quote": "Updated: October 2025",
+            }],
+        }),
+        SiteResult(
+            site="GitHub", url=SOURCES[2] + "example-repository", findings=[],
+            limitations=["No supported change was found."],
+            limitation_evidence_quote="No releases were listed.",
+        ),
+    ]
+    snapshots = [
+        [(SOURCES[0], "Index"), (SOURCES[0] + "example",
+                                 "Learn feature update text\nLast updated on 03/19/2025")],
+        [(SOURCES[1], "Index"), (SOURCES[1] + "example",
+                                 "Update feature text\nUpdated: October 2025")],
+        [(SOURCES[2], "Index"), (SOURCES[2] + "example-repository",
+                                 "No releases were listed.")],
+    ]
+    runner = SimpleNamespace(write=Mock(), request=Mock())
+
+    def browser_task(case, task, model):
+        index = int(case.rsplit("-", 1)[1])
+        runner.write(case, raw_results[index].model_dump(mode="json"))
+        return raw_results[index], workspace_evidence(snapshots=snapshots[index])
+
+    runner.browser_task = browser_task
+    results = asyncio.run(research_all(runner, since))
+    assert results[0].findings[0].published_or_updated == "2025-03-19"
+    assert results[1].findings[0].published_or_updated == "date_not_verified"
+    assert results[1].findings[0].date_evidence_quote is None
+    assert results[1].limitations
+    assert raw_results[1].findings[0].published_or_updated == "October 2025"
+    artifacts = {call.args[0]: call.args[1] for call in runner.write.call_args_list}
+    assert artifacts["research-1"]["findings"][0]["published_or_updated"] == "October 2025"
+    assert artifacts["research-1-verified-result"]["findings"][0]["published_or_updated"] == (
+        "date_not_verified"
+    )
+    assert artifacts["research-1-verification"]["status"] == "no_verified_findings"
+    assert artifacts["research-0-verification"]["ellipsis_quote_categories"] == [
+        "finding_evidence_quote", "date_evidence_quote",
+    ]
+
+    runner.request.return_value = ({
+        "research_topic": "Synthetic test", "research_window_start": since.isoformat(),
+        "sources": [result.model_dump(mode="json") for result in results],
+        "cross_site_summary": [], "limitations": results[1].limitations,
+    }, [])
+    report = merge_research(runner, results, since)
+    assert report.sources == results
+    assert report.research_window_start == since
+    synthesis_input = runner.request.call_args.kwargs["input"].split("\n", 1)[1]
+    assert json.loads(synthesis_input) == [result.model_dump(mode="json") for result in results]
 
 
 @pytest.mark.parametrize("start", [
@@ -721,6 +1033,155 @@ def test_workspace_mcp_only_allows_read_tools_for_probe():
     assert "browser_fill_form" in draft["allowed_tools"]
 
 
+def test_workspace_snapshot_reads_appended_url_for_same_session():
+    snapshot = (
+        '- generic [active] [ref=e1]:\n'
+        '  - generic [ref=e2]: "{ \\"url\\": \\"https://page.example/fake\\" }"'
+    )
+    output = snapshot + '\n' + json.dumps({
+        "structuredResponse": {
+            "browserSessionId": "session-one",
+            "toolName": "browser_snapshot",
+            "correlationId": "correlation-one",
+            "result": {
+                "url": "https://demo.example/form",
+                "title": "Synthetic demo",
+                "truncated": False,
+            },
+        },
+    })
+
+    observation = browser_observations([{
+        "type": "mcp_call",
+        "id": "snapshot-one",
+        "server_label": "bat_workspace",
+        "name": "browser_snapshot",
+        "status": "completed",
+        "error": None,
+        "arguments": '{"browserSessionId":"session-one"}',
+        "output": output,
+    }], mode="workspace-mcp")[0]
+    assert observation.output == snapshot
+    assert observation.current_url == "https://demo.example/form"
+
+    scrubbed = scrub([{
+        "type": "mcp_call",
+        "id": "snapshot-one",
+        "server_label": "bat_workspace",
+        "name": "browser_snapshot",
+        "status": "completed",
+        "error": None,
+        "arguments": '{"browserSessionId":"session-one"}',
+        "output": output,
+    }])
+    scrubbed_observation = browser_observations(scrubbed, mode="workspace-mcp")[0]
+    assert scrubbed_observation.session_id == "[REDACTED_SESSION_1]"
+    assert scrubbed_observation.current_url == "https://demo.example/form"
+
+
+@pytest.mark.parametrize("appended", [True, False])
+@pytest.mark.parametrize("matching", [True, False])
+def test_saved_snapshot_preserves_session_identity(tmp_path, appended, matching):
+    evidence = workspace_evidence()
+    snapshot = next(item for item in evidence if item["name"] == "browser_snapshot")
+    response_session = "session-one" if matching else "session-two"
+    wrapper = json.dumps({
+        "structuredResponse": {
+            "browserSessionId": response_session,
+            "toolName": "browser_snapshot",
+            "result": {"url": "https://demo.example/form", "text": "Page marker: expected"},
+        },
+    })
+    snapshot["output"] = "Page marker: expected\n" + wrapper if appended else wrapper
+    result = ProbeResult(page_url="https://demo.example/form", marker="expected")
+
+    runner = Runner.__new__(Runner)
+    runner.artifacts = tmp_path
+    runner.write("evidence", evidence)
+    persisted = (tmp_path / "evidence.json").read_text(encoding="utf-8")
+    assert "session-one" not in persisted
+    assert "session-two" not in persisted
+    saved = json.loads(persisted)
+    assert verify_workspace_sessions(saved) == ["[REDACTED_SESSION_1]"]
+    if matching:
+        verify_probe(result, evidence, "https://demo.example/form", "expected")
+        verify_probe(result, saved, "https://demo.example/form", "expected")
+    else:
+        for item in (evidence, saved):
+            with pytest.raises(ValueError, match="assigned scope"):
+                verify_probe(result, item, "https://demo.example/form", "expected")
+
+
+def test_session_aliases_match_across_dictionary_and_embedded_json():
+    original = {
+        "browserSessionId": "session-one",
+        "arguments": json.dumps({"browserSessionId": "session-one"}),
+        "output": 'snapshot\n{"browserSessionId":"session-two"}',
+    }
+    redacted = scrub(original)
+    assert redacted["browserSessionId"] == "[REDACTED_SESSION_1]"
+    assert json.loads(redacted["arguments"])["browserSessionId"] == redacted["browserSessionId"]
+    assert json.loads(redacted["output"].split("\n", 1)[1])["browserSessionId"] == (
+        "[REDACTED_SESSION_2]"
+    )
+    assert "session-one" not in json.dumps(redacted)
+    assert "session-two" not in json.dumps(redacted)
+
+
+def test_legacy_redacted_sessions_cannot_pass_verification():
+    evidence = json.loads(json.dumps(workspace_evidence()).replace("session-one", "[REDACTED]"))
+    for candidate in (evidence, scrub(evidence)):
+        with pytest.raises(ValueError, match="Legacy redacted session IDs"):
+            verify_workspace_sessions(candidate)
+
+
+def test_empty_session_id_cannot_become_valid_after_scrubbing():
+    evidence = json.loads(json.dumps(workspace_evidence()).replace("session-one", ""))
+    for candidate in (evidence, scrub(evidence)):
+        with pytest.raises(ValueError, match="missing"):
+            verify_workspace_sessions(candidate)
+
+
+def test_snapshot_title_matching_wrapper_key_is_not_mistaken_for_wrapper():
+    output = 'snapshot\n' + json.dumps({
+        "structuredResponse": {
+            "browserSessionId": "session-one",
+            "toolName": "browser_snapshot",
+            "result": {"url": "https://demo.example/form", "title": "structuredResponse"},
+        },
+    })
+    assert _snapshot_output(output, session_id="session-one") == (
+        "snapshot", "https://demo.example/form",
+    )
+
+
+@pytest.mark.parametrize("appended", [True, False])
+@pytest.mark.parametrize("session_id", [None, "", "[REDACTED]"])
+def test_snapshot_metadata_requires_session_identity(appended, session_id):
+    wrapper = json.dumps({
+        "structuredResponse": {
+            "browserSessionId": session_id,
+            "toolName": "browser_snapshot",
+            "result": {"url": "https://demo.example/form"},
+        },
+    })
+    output = "snapshot\n" + wrapper if appended else wrapper
+    assert _snapshot_output(output, session_id=session_id)[1] is None
+
+
+def test_workspace_snapshot_rejects_appended_url_for_another_session():
+    output = '\n' + json.dumps({
+        "structuredResponse": {
+            "browserSessionId": "another-session",
+            "toolName": "browser_snapshot",
+            "result": {"url": "https://demo.example/form"},
+        },
+    })
+
+    _, current_url = _snapshot_output(output, session_id="session-one")
+    assert current_url is None
+
+
 def test_workspace_session_closure_and_marker():
     evidence = workspace_evidence()
     assert verify_workspace_sessions(evidence) == ["session-one"]
@@ -746,6 +1207,15 @@ def test_nested_json_credentials_are_redacted():
                                           "liveViewUrl": "https://view/?access_token=opaque"})})
     assert "opaque" not in result["output"]
     assert "[REDACTED]" in result["output"]
+
+
+def test_live_playwright_view_url_is_redacted():
+    view_url = "https://live.playwright.microsoft.com/#lv=private-view-token"
+    result = scrub({"message": f"Live View: {view_url}", "url": view_url})
+    serialized = json.dumps(result)
+    assert view_url not in serialized
+    assert "private-view-token" not in serialized
+    assert "[REDACTED_LIVE_VIEW_URL]" in serialized
 
 
 def test_bounded_exception_text_redacts_private_values_and_headers():

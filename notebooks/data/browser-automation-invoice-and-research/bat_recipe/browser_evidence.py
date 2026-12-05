@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import json
+import re
 
 
 NATIVE_CALL_TYPES = {"browser_automation_preview_call", "browser_automation_call"}
@@ -36,13 +37,52 @@ def _arguments(value) -> dict:
     return value
 
 
-def _snapshot_output(value: str) -> tuple[str, str | None]:
+def _appended_snapshot_url(value: str, session_id: str | None) -> tuple[str, str] | None:
+    for candidate in reversed(list(re.finditer(r'\{\s*"structuredResponse"\s*:', value))):
+        block_start = candidate.start()
+        try:
+            block = json.loads(value[block_start:])
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(block, dict) or set(block) != {"structuredResponse"}:
+            continue
+        response = block["structuredResponse"]
+        if (not isinstance(session_id, str) or not session_id or session_id == "[REDACTED]"
+                or not isinstance(response, dict)
+                or response.get("toolName") != "browser_snapshot"
+                or response.get("browserSessionId") != session_id):
+            return None
+        result = response.get("result")
+        if not isinstance(result, dict) or not isinstance(result.get("url"), str):
+            return None
+        return value[:block_start].rstrip(), result["url"]
+    return None
+
+
+def _snapshot_output(
+    value: str, *, session_id: str | None = None,
+) -> tuple[str, str | None]:
     try:
         decoded = json.loads(value)
     except json.JSONDecodeError:
+        decoded = None
+    if decoded is None:
+        appended = _appended_snapshot_url(value, session_id)
+        if appended is not None:
+            return appended
         return value, None
     if not isinstance(decoded, dict):
         return value, None
+
+    if set(decoded) == {"structuredResponse"}:
+        response = decoded["structuredResponse"]
+        if (isinstance(session_id, str) and session_id and session_id != "[REDACTED]"
+                and isinstance(response, dict)
+                and response.get("toolName") == "browser_snapshot"
+                and response.get("browserSessionId") == session_id):
+            result = response.get("result")
+            if isinstance(result, dict) and isinstance(result.get("url"), str):
+                return value, result["url"]
 
     structured = decoded.get("structuredContent")
     if not isinstance(structured, dict):
@@ -148,7 +188,10 @@ def browser_observations(evidence: list[dict], *, mode: str | None = None) -> li
             session_id = _arguments(call.get("arguments", "{}")).get("browserSessionId")
             current_url = None
             if tool_name == "browser_snapshot":
-                output, current_url = _snapshot_output(output)
+                output, current_url = _snapshot_output(
+                    output,
+                    session_id=session_id if isinstance(session_id, str) else None,
+                )
             observations.append(BrowserObservation(
                 identity, "mcp_call", output, tool_name,
                 session_id if isinstance(session_id, str) else None, current_url,

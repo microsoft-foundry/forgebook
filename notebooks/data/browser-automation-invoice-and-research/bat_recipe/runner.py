@@ -36,25 +36,38 @@ SENSITIVE_KEY = re.compile(
     r"live.?view|browser.?session.?id|session.?id|demo.?marker|private.?marker",
     re.I,
 )
+SESSION_ID_KEY = re.compile(r"(?:browser[-_]?session[-_]?id|session[-_]?id)", re.I)
 
 
-def scrub(value, sensitive_values=()):
+def scrub(value, sensitive_values=(), *, _session_aliases=None):
+    if _session_aliases is None:
+        _session_aliases = {}
+
+    def session_alias(session_id):
+        if not session_id or session_id == "[REDACTED]":
+            return session_id
+        if session_id not in _session_aliases:
+            _session_aliases[session_id] = f"[REDACTED_SESSION_{len(_session_aliases) + 1}]"
+        return _session_aliases[session_id]
+
     if isinstance(value, dict):
         return {
-            key: ("[REDACTED]" if isinstance(item, str) and isinstance(key, str)
+            key: (session_alias(item) if isinstance(item, str) and isinstance(key, str)
+                  and SESSION_ID_KEY.fullmatch(key)
+                  else "[REDACTED]" if isinstance(item, str) and isinstance(key, str)
                   and SENSITIVE_KEY.search(key)
-                  else scrub(item, sensitive_values))
+                  else scrub(item, sensitive_values, _session_aliases=_session_aliases))
             for key, item in value.items()
         }
     if isinstance(value, list):
-        return [scrub(item, sensitive_values) for item in value]
+        return [scrub(item, sensitive_values, _session_aliases=_session_aliases) for item in value]
     if isinstance(value, str):
         try:
             decoded = json.loads(value)
         except json.JSONDecodeError:
             decoded = None
         if isinstance(decoded, (dict, list)):
-            return json.dumps(scrub(decoded, sensitive_values))
+            return json.dumps(scrub(decoded, sensitive_values, _session_aliases=_session_aliases))
         value = re.sub(
             r"(?im)^(\s*(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key)"
             r"\s*[:=]\s*).*$", r"\1[REDACTED]", value,
@@ -64,12 +77,24 @@ def scrub(value, sensitive_values=()):
             r"(\s*[:=]\s*)[^\r\n]+", r"\1\2[REDACTED]", value,
         )
         value = re.sub(
+            r"""(?i)(\b(?:browser[-_]?session[-_]?id|session[-_]?id)["']?\s*[:=]\s*)"""
+            r"""("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;}\]]+)""",
+            lambda match: _redact_sensitive_value(
+                match, session_alias(_matched_sensitive_value(match))
+            ),
+            value,
+        )
+        value = re.sub(
             r"""(?i)(\b(?:password|passphrase|client[-_]?secret|secret|credential|"""
             r"""api[-_]?key|(?:access|refresh|id)[-_]?token|token|"""
-            r"""browser[-_]?session[-_]?id|session[-_]?id|demo[-_]?marker|"""
+            r"""demo[-_]?marker|"""
             r"""private[-_]?marker|live[-_]?view(?:[-_]?url)?)["']?\s*[:=]\s*)"""
             r"""(?:"[^"]*"|'[^']*'|[^\s,;]+)""",
-            r"\1[REDACTED]", value,
+            lambda match: _redact_sensitive_value(match), value,
+        )
+        value = re.sub(
+            r"(?i)https?://live\.playwright\.microsoft\.com/[^\s\"'<>]*",
+            "[REDACTED_LIVE_VIEW_URL]", value,
         )
         value = re.sub(
             r"(?i)https?://\S*(?:liveview|live-view)\S*",
@@ -91,6 +116,26 @@ def scrub(value, sensitive_values=()):
     return value
 
 
+def _matched_sensitive_value(match):
+    value = match.group(0)[len(match.group(1)):]
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        if value[0] == '"':
+            try:
+                return json.loads(value)
+            except json.JSONDecodeError:
+                pass
+        return value[1:-1]
+    return value
+
+
+def _redact_sensitive_value(match, replacement="[REDACTED]"):
+    prefix = match.group(1)
+    value = match.group(0)[len(prefix):]
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        return f"{prefix}{value[0]}{replacement}{value[0]}"
+    return f"{prefix}{replacement}"
+
+
 def bounded_exception_text(value: str, limit: int, sensitive_values=()) -> str:
     scrubbed = scrub(value, sensitive_values)
     if len(scrubbed) <= limit:
@@ -110,6 +155,31 @@ def response_value(value, key: str):
     if isinstance(value, Mapping):
         return value.get(key)
     return getattr(value, key, None)
+
+
+def final_message_text(response) -> str:
+    output = response_value(response, "output")
+    if isinstance(output, (list, tuple)) and output:
+        for item in reversed(output):
+            if (response_value(item, "type") != "message"
+                    or response_value(item, "role") != "assistant"):
+                continue
+            content = response_value(item, "content")
+            if not isinstance(content, (list, tuple)):
+                continue
+            text = "".join(
+                part_text
+                for part in content
+                if response_value(part, "type") == "output_text"
+                and isinstance((part_text := response_value(part, "text")), str)
+            )
+            if text.strip():
+                return text
+        raise ValueError("Completed response has no final assistant text message")
+    text = response_value(response, "output_text")
+    if isinstance(text, str) and text.strip():
+        return text
+    raise ValueError("Completed response has no assistant output text")
 
 
 def browser_sensitive_values(evidence: list[dict]) -> set[str]:
@@ -375,7 +445,7 @@ class Runner:
                 status="completed", response_id=response.id,
                 browser_calls=invocation_count,
             )
-            result = json.loads(response.output_text)
+            result = json.loads(final_message_text(response))
             self.write(case, result)
             record["local_processing_status"] = "completed"
             return result, calls

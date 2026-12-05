@@ -40,13 +40,14 @@ routes after a failure:
 | Mode | Foundry integration | Evidence behavior |
 |---|---|---|
 | `native-ga` | GA Browser Automation Tool with a `PlaywrightWorkspace` connection | The current verifier cannot establish snapshot-level URL provenance from this route; results remain unverified. |
-| `workspace-mcp` | Playwright Workspaces remote MCP preview with a `RemoteTool` connection and project managed identity | The verifier requires `browser_snapshot` tool output with structured `current_url` metadata, scoped navigation, and the same closed session. |
+| `workspace-mcp` | Playwright Workspaces remote MCP preview with a `RemoteTool` connection and project managed identity | The verifier requires the browser-observed URL from structured snapshot metadata (`structuredContent.current_url` or the appended `structuredResponse.result.url` for the same session), scoped navigation, and the same closed session. |
 | `toolbox-mcp` | Project toolbox MCP with its own configured endpoint and connection | The current verifier cannot establish snapshot-level URL provenance from this route; results remain unverified. |
 
 The remote MCP service is a preview and is not recommended for production. The
 GA Browser Automation Tool and the separate remote MCP preview are distinct
-integrations and connection categories. The required snapshot URL metadata has
-not been confirmed in a fresh live response; missing metadata fails verification.
+integrations and connection categories. Missing structured snapshot URL
+metadata, or metadata that does not match the same browser session, fails
+verification.
 
 ## Optional authorized cloud setup
 
@@ -97,6 +98,10 @@ require a research window; the combined notebook sequence checks it before
 starting either stage.
 The validation gate is tied to the current marker, URL, model, connection, and
 browser mode.
+Evidence saved by older versions with all session IDs replaced by `[REDACTED]`
+cannot establish session identity and fails the validation gate. Use a fresh,
+authorized probe and artifact directory when needed; never delete an existing
+request ledger to reset the budget.
 Validation uses six requests: happy PDF extraction, drafting, three source runs,
 and synthesis. It does not rerun the malicious PDF or repeat the historical
 failed native-tool diagnostics. The ledger permits eight total requests and at
@@ -112,26 +117,37 @@ for existing evidence tests; they are not an alternate recommended live path.
 
 Review `happy-draft.json` together with `happy-draft-verification.json`.
 Successful execution requires a supported `browser_snapshot` response with
-structured observed `current_url` matching the exact form URL, a fresh marker,
+structured observed URL metadata matching the exact form URL, a fresh marker,
 all nine values, zero submission attempts, and same-task session closure.
 Research needs source-scoped observed snapshots, direct quotes/dates or an
 evidence-backed limitation, session closure, and faithful synthesis.
 
 Dated findings include `date_evidence_quote`: a copied publication/update
 statement in the same browser snapshot as the exact browser-observed direct-page
-URL and content quote. The `current_url` must come from structured browser-tool
-metadata, not a navigation argument, agent claim, or text found on the page.
+URL and content quote. The URL must come from structured browser-tool metadata (`structuredContent.current_url`
+or `structuredResponse.result.url` correlated to the same browser session), not a
+navigation argument, agent claim, or text found on the page.
 The verifier compares its date with `published_or_updated`. It accepts labeled
 Published, Updated, or Released statements using ISO `YYYY-MM-DD` or an English
 month name with day and four-digit year, such as `Updated: September 15, 2026`.
+For Microsoft Learn only, labeled `MM/DD/YYYY` statements are also supported;
+`published_or_updated` must still use `YYYY-MM-DD`.
 Unrelated event dates or dates from another observation are not proof.
-Unsupported or ambiguous date formats require `date_not_verified`, a null
-`date_evidence_quote`, and an explicit limitation. A model-claimed date without
+Month-only, malformed, impossible, and other noncanonical model date values
+are recorded as `date_not_verified`, with a null `date_evidence_quote` and an
+explicit limitation; no day is inferred. A valid model-claimed date without
 matching evidence fails verification; it is not silently corrected. An undated
 finding is logged as `no_verified_findings`, not as a verified in-window change.
 An empty findings result also needs `limitation_evidence_quote` copied from an
-in-scope page observed in the same closed browser session; a limitation alone
-cannot support a no-findings result.
+in-scope page observed in the same closed browser session, and the result URL
+must match that page's browser-observed URL; a limitation alone cannot support
+a no-findings result. The raw model result remains in `research-N.json`; the
+normalized, independently verified result is `research-N-verified-result.json`.
+An ellipsis can join exact quote fragments only when the normalized gap in the
+browser snapshot is at most 160 characters; this same bound applies between a
+publication-date label and its value. Each `research-N-verification.json`
+records which quote categories used an accepted ellipsis, without copying quote
+text into that metadata.
 
 MCP discovery, pending approval, empty output, or final model prose is not proof.
 No findings can be a truthful research outcome, not proof that no change occurred.

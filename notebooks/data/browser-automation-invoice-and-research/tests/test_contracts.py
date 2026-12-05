@@ -118,6 +118,20 @@ def test_research_date_rejection(marker):
         verify_site(result, SOURCES[0], date(2026, 9, 1))
 
 
+@pytest.mark.parametrize("value", ["20260915", "2026-02-30", "November 2026", "2026-9-15"])
+def test_research_contract_rejects_noncanonical_dates(value):
+    result = SiteResult(
+        site="Learn", url=SOURCES[0], limitations=[],
+        findings=[Finding(
+            title="Change", published_or_updated=value, url=SOURCES[0] + "example",
+            observed_change="Observed", why_it_matters="Reason", evidence_quote="Quote",
+            date_evidence_quote=None,
+        )],
+    )
+    with pytest.raises(ValueError, match="valid YYYY-MM-DD or date_not_verified"):
+        verify_site(result, SOURCES[0], date(2026, 9, 1))
+
+
 def test_page_state_readback(values):
     invoice = Invoice.model_validate(values)
     fields = {key: str(value) for key, value in invoice.model_dump(mode="json").items()}
@@ -160,6 +174,35 @@ def test_strict_model_output_schemas():
     assert strict_schema(Report)["additionalProperties"] is False
     with pytest.raises(ValueError, match="Dynamic mappings"):
         strict_schema(Draft)
+
+
+@pytest.mark.parametrize("model", [Invoice, Report])
+def test_strict_schema_omits_keywords_azure_structured_outputs_reject(model):
+    rejected = {"pattern", "format", "minLength", "maxLength", "minimum", "maxItems"}
+
+    def keywords(node):
+        if isinstance(node, dict):
+            found = set(node) & rejected
+            for key, value in node.items():
+                children = value.values() if key in {"properties", "$defs"} else [value]
+                for child in children:
+                    found |= keywords(child)
+            return found
+        if isinstance(node, list):
+            return set().union(*(keywords(item) for item in node))
+        return set()
+
+    schema = strict_schema(model)
+    assert keywords(model.model_json_schema())
+    assert not keywords(schema)
+    assert "(?" not in json.dumps(schema)
+    assert set(schema["properties"]) == set(model.model_fields)
+
+
+def test_pydantic_still_enforces_constraints_dropped_from_schema(values):
+    values["currency"] = "usd"
+    with pytest.raises(ValidationError):
+        Invoice.model_validate(values)
 
 
 def test_missing_browser_invocation_rejected():
