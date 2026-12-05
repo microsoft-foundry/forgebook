@@ -1,0 +1,972 @@
+<!DOCTYPE html><html lang="en" class="scroll-smooth"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="description" content="Use MAI-Transcribe-2-Streaming for live captions and MAI-Transcribe-2 for meeting transcription, with diarization, timestamps, and phrase-list guidance."><meta name="keywords" content="Microsoft Foundry, Foundry cookbook, AI cookbook, Jupyter notebook recipes, AI recipes, agent recipes, model inference, multimodal AI, hands-on AI guides, developer tutorials, models, audio, speech, transcription, mai"><meta name="author" content="Microsoft Foundry"><link rel="canonical" href="https://microsoft-foundry.github.io/forgebook/preview/pr-129/notebook/mai-transcribe-2/"><link rel="icon" type="image/svg+xml" href="/forgebook/preview/pr-129/favicon.svg"><meta name="base-url" content="/forgebook/preview/pr-129"><meta property="og:site_name" content="Microsoft Foundry Forgebook"><meta property="og:type" content="article"><meta property="og:title" content="Run live and fast transcription with MAI models | Forgebook"><meta property="og:description" content="Use MAI-Transcribe-2-Streaming for live captions and MAI-Transcribe-2 for meeting transcription, with diarization, timestamps, and phrase-list guidance."><meta property="og:url" content="https://microsoft-foundry.github.io/forgebook/preview/pr-129/notebook/mai-transcribe-2/"><meta property="og:image" content="https://microsoft-foundry.github.io/forgebook/preview/pr-129/images/og/forgebook.png"><meta property="og:image:alt" content="Forgebook logo with the text: Your cookbook for building AI with Microsoft Foundry."><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Run live and fast transcription with MAI models | Forgebook"><meta name="twitter:description" content="Use MAI-Transcribe-2-Streaming for live captions and MAI-Transcribe-2 for meeting transcription, with diarization, timestamps, and phrase-list guidance."><meta name="twitter:image" content="https://microsoft-foundry.github.io/forgebook/preview/pr-129/images/og/forgebook.png"><meta name="twitter:image:alt" content="Forgebook logo with the text: Your cookbook for building AI with Microsoft Foundry."><meta property="article:published_time" content="2026-10-29T00:00:00.000Z"><meta property="article:tag" content="models"><meta property="article:tag" content="audio"><meta property="article:tag" content="speech"><meta property="article:tag" content="transcription"><meta property="article:tag" content="mai"><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://microsoft-foundry.github.io/forgebook/#organization","name":"Microsoft Foundry Forgebook","url":"https://microsoft-foundry.github.io/forgebook/","logo":{"@type":"ImageObject","url":"https://microsoft-foundry.github.io/forgebook/preview/pr-129/images/og/forgebook.png","width":1200,"height":630},"sameAs":["https://github.com/microsoft-foundry/forgebook","https://learn.microsoft.com/azure/foundry"]},{"@type":"WebSite","@id":"https://microsoft-foundry.github.io/forgebook/#website","name":"Forgebook","alternateName":"Microsoft Foundry Forgebook","url":"https://microsoft-foundry.github.io/forgebook/preview/pr-129/","description":"Forgebook is a Microsoft Foundry cookbook of runnable Jupyter notebook recipes, hands-on AI guides, and examples for building agents, model inference, and multimodal apps.","inLanguage":"en-US","publisher":{"@id":"https://microsoft-foundry.github.io/forgebook/#organization"},"mainEntityOfPage":"https://microsoft-foundry.github.io/forgebook/preview/pr-129/notebook/mai-transcribe-2/"},{"@type":"TechArticle","@id":"https://microsoft-foundry.github.io/forgebook/preview/pr-129/notebook/mai-transcribe-2/#article","headline":"Run live and fast transcription with MAI models","description":"Use MAI-Transcribe-2-Streaming for live captions and MAI-Transcribe-2 for meeting transcription, with diarization, timestamps, and phrase-list guidance.","url":"https://microsoft-foundry.github.io/forgebook/preview/pr-129/notebook/mai-transcribe-2/","mainEntityOfPage":"https://microsoft-foundry.github.io/forgebook/preview/pr-129/notebook/mai-transcribe-2/","image":"https://microsoft-foundry.github.io/forgebook/preview/pr-129/images/og/forgebook.png","datePublished":"2026-10-29T00:00:00.000Z","dateModified":"2026-10-29T00:00:00.000Z","author":[{"@type":"Person","name":"Nick Brady","url":"https://github.com/nicholasdbrady","sameAs":["https://github.com/nicholasdbrady","https://www.linkedin.com/in/nicholasdbrady","https://x.com/nicholasdbrady"],"jobTitle":"Principal Product Manager"}],"publisher":{"@id":"https://microsoft-foundry.github.io/forgebook/#organization"},"isPartOf":{"@id":"https://microsoft-foundry.github.io/forgebook/#website"},"inLanguage":"en-US","keywords":["models","audio","speech","transcription","mai"],"about":[{"@type":"Thing","name":"models"},{"@type":"Thing","name":"audio"},{"@type":"Thing","name":"speech"},{"@type":"Thing","name":"transcription"},{"@type":"Thing","name":"mai"}],"learningResourceType":"Jupyter notebook recipe","programmingLanguage":"Python","codeRepository":"https://github.com/microsoft-foundry/forgebook","isBasedOn":"https://github.com/microsoft-foundry/forgebook/blob/main/notebooks/mai-transcribe-2.ipynb"}]}</script><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer"><!-- Theme initialization script - runs before page renders to prevent flicker --><script>
+      (function() {
+        const theme = localStorage.getItem('theme');
+        if (theme === 'dark') {
+          document.documentElement.classList.add('dark');
+        } else if (theme === 'high-contrast') {
+          document.documentElement.classList.add('high-contrast');
+        }
+        // 'light' is default - no class needed
+      })();
+    </script><link rel="alternate" type="application/rss+xml" title="Forgebook RSS Feed" href="https://microsoft-foundry.github.io/forgebook/preview/pr-129/rss.xml"><!-- KaTeX CSS for math rendering --><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" integrity="sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV" crossorigin="anonymous"><title>Run live and fast transcription with MAI models | Forgebook</title><link rel="stylesheet" href="/forgebook/preview/pr-129/_astro/BaseLayout.DFNRKnR_.css"><link rel="stylesheet" href="/forgebook/preview/pr-129/_astro/index.BKbl82JO.css"></head><body class="min-h-screen bg-surface text-primary"><header data-pagefind-ignore class="site-header sticky top-0 z-50 backdrop-blur-sm border-b border-subtle" style="background-color: color-mix(in srgb, var(--neutral-bg-1) 80%, transparent);"><nav class="site-nav max-w-6xl mx-auto px-3 py-3 sm:px-4 sm:py-4 flex flex-wrap items-center justify-between gap-2 sm:gap-4"><a href="/forgebook/preview/pr-129/" class="flex items-center gap-2 text-lg sm:text-xl font-bold text-primary"><span class="logo-wrapper inline-flex items-center" data-astro-cid-f7espo7c><!-- Light mode logo --><svg class="logo-light" width="28" height="28" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" data-astro-cid-f7espo7c><path d="M31.8828 31.4888C31.9828 31.4888 32.0825 31.2227 32.0825 30.8525V20.5393C32.0825 18.2645 33.8417 15.8473 36.3079 15.1144C36.1541 14.6139 34.5887 9.4832 34.1453 8.05877C33.6796 6.56109 32.3488 3 30.7183 3C30.7061 3 30.6938 3.00099 30.681 3.00299C30.6805 3.00299 30.6818 3.00299 30.681 3.00299C30.5589 3.02397 30.4379 3.14344 30.3208 3.34579C29.4694 4.90171 29.0881 11.3876 29.0881 16.2456V22.2805C29.8207 24.8685 31.52 30.8579 31.6501 31.2221C31.6501 31.2221 31.7831 31.4888 31.8828 31.4888Z" fill="url(#paint0_linear_light)" data-astro-cid-f7espo7c></path><path d="M42.6987 14.8814H37.8828C34.6469 14.8814 32.085 17.7769 32.085 20.5059V30.8191C32.085 31.1892 31.9853 31.4556 31.8856 31.4556C31.7856 31.4556 31.6526 31.1892 31.6526 31.1892C31.6526 31.1892 31.8523 31.7551 32.1183 31.7551H37.396C39.039 31.7551 43.9965 30.1242 43.9965 25.0322V16.3528C43.9965 15.2475 43.3641 14.8814 42.6987 14.8814Z" fill="url(#paint1_linear_light)" data-astro-cid-f7espo7c></path><path d="M6.23329 45.6667H20.5734C26.8285 45.6667 29.0911 40.2419 29.0911 35.5157V16.246C29.0911 10.688 29.5901 3 30.7213 3H22.1209C20.0743 3 18.3109 5.19656 16.3146 9.62299C14.3183 14.0494 4.69979 41.2832 4.27026 42.5715C3.57156 44.6683 4.20372 45.6667 6.23329 45.6667Z" fill="url(#paint2_linear_light)" data-astro-cid-f7espo7c></path><defs data-astro-cid-f7espo7c><linearGradient id="paint0_linear_light" x1="32.698" y1="31.4888" x2="32.698" y2="5.04147" gradientUnits="userSpaceOnUse" data-astro-cid-f7espo7c><stop offset="0.02" stop-color="#201BA6" data-astro-cid-f7espo7c></stop><stop offset="0.64" stop-color="#2D29C7" data-astro-cid-f7espo7c></stop><stop offset="1" stop-color="#201BA6" data-astro-cid-f7espo7c></stop></linearGradient><linearGradient id="paint1_linear_light" x1="37.8244" y1="31.6132" x2="37.8244" y2="15.0681" gradientUnits="userSpaceOnUse" data-astro-cid-f7espo7c><stop stop-color="#3530C3" data-astro-cid-f7espo7c></stop><stop offset="0.5" stop-color="#6D71D1" data-astro-cid-f7espo7c></stop><stop offset="0.966555" stop-color="#C0BFF5" data-astro-cid-f7espo7c></stop><stop offset="1" stop-color="#E3E4FF" data-astro-cid-f7espo7c></stop></linearGradient><linearGradient id="paint2_linear_light" x1="15.0466" y1="45.6248" x2="15.0466" y2="2.54716" gradientUnits="userSpaceOnUse" data-astro-cid-f7espo7c><stop stop-color="#302EC9" data-astro-cid-f7espo7c></stop><stop offset="0.445601" stop-color="#302EC9" data-astro-cid-f7espo7c></stop><stop offset="0.949145" stop-color="#CACAFB" data-astro-cid-f7espo7c></stop><stop offset="1" stop-color="#7F7EAF" data-astro-cid-f7espo7c></stop></linearGradient></defs></svg><!-- Dark mode logo --><svg class="logo-dark" width="28" height="28" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" data-astro-cid-f7espo7c><path d="M30.0999 3C30.049 3.07484 30.0026 3.15534 29.9599 3.23859C29.7551 3.63778 29.5864 4.20032 29.4449 4.87485C29.1611 6.22807 28.9739 8.0958 28.8491 10.1697C28.5996 14.3207 28.5996 19.3408 28.5996 22.8195V36.6507L28.5994 36.7048C28.5702 41.273 24.8298 44.9709 20.2089 44.9998L20.1545 45H4.8567C4.263 45 3.85302 44.4211 4.05726 43.8745C6.33213 37.7875 9.53936 29.2248 12.2481 22.0351C13.6025 18.4401 14.8322 15.1886 15.7584 12.7614C16.6875 10.3268 17.306 8.73629 17.4418 8.44858C17.8119 7.66467 18.4141 6.29266 19.2729 5.11284C20.1376 3.92489 21.2132 3.00002 22.5089 3H30.0999ZM43.4074 15.2762C43.737 15.2762 44.0042 15.5405 44.0042 15.8663V26.5059L44.0037 26.5722C43.9677 29.3755 41.658 31.637 38.8142 31.637H31.9941C32.0087 31.6194 32.0229 31.6014 32.037 31.5828C32.2829 31.2551 32.4216 30.7891 32.4301 30.201L32.4305 30.1436V21.1226C32.4305 17.8937 35.0778 15.2762 38.3438 15.2762H43.4074ZM31.3719 3.21635C31.8367 3.21637 32.3399 3.58389 32.8622 4.33174C33.3743 5.06521 33.8587 6.09953 34.3018 7.28581C35.1595 9.58125 35.8452 12.3973 36.2817 14.5727C33.4451 15.4292 31.3813 18.0372 31.3813 21.1226V30.1173L31.3811 30.1381C31.3783 30.3533 31.3315 30.6059 31.2447 30.7994C31.1484 31.0138 31.0483 31.0682 30.9828 31.0682C30.9283 31.0682 30.8224 31.0239 30.6698 30.8479C30.5262 30.6823 30.3792 30.4442 30.2383 30.1676C29.9647 29.6309 29.7342 28.991 29.6029 28.5723V22.8195C29.6029 13.031 29.9479 8.08907 30.3672 5.59814C30.5779 4.34695 30.803 3.74402 30.9918 3.45688C31.0827 3.31865 31.1572 3.26623 31.2059 3.24362C31.2554 3.22071 31.3026 3.21635 31.3719 3.21635Z" fill="white" data-astro-cid-f7espo7c></path></svg><!-- High contrast mode logo --><svg class="logo-hc" width="28" height="28" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" data-astro-cid-f7espo7c><path fill-rule="evenodd" clip-rule="evenodd" d="M29.7976 5.60384C30.7819 5.63186 31.5831 6.16452 32.219 6.9202C32.8684 7.69209 33.3825 8.73577 33.7937 9.85433C34.5698 11.9655 35.021 14.462 35.2875 16.2245C35.5793 16.1754 35.879 16.1495 36.1847 16.1495H40.4874L40.5316 16.1507C40.9863 16.1738 41.3478 16.5497 41.3478 17.0101V26.1546C41.3478 28.7442 39.2813 30.8512 36.7074 30.9165L36.7053 30.9166L36.5863 30.9182H32.6561V30.9192H30.0621C30.0469 30.9192 30.0318 30.9187 30.0165 30.918L29.9535 30.9182L29.9533 30.9137C29.5071 30.8714 29.1391 30.5765 28.8621 30.2491C28.64 29.9867 28.4376 29.6586 28.258 29.2932V34.8757L28.2558 35.066V35.068C28.1543 39.072 24.9271 42.2992 20.9231 42.4007L20.9213 42.4008L20.7306 42.4032H7.72766L7.72532 42.4031L7.66584 42.4012H7.66349L7.66113 42.401C6.97371 42.3585 6.49913 41.6872 6.69759 41.0255L6.69894 41.0212L6.71775 40.9648L6.71943 40.96C10.5235 30.6644 17.4019 12.1112 18.0746 10.5507L18.0753 10.5491L18.1025 10.4879L18.103 10.4867L18.1037 10.4854C18.4075 9.83417 18.9232 8.64648 19.6578 7.61089C20.3886 6.58069 21.3667 5.65734 22.6104 5.60131H22.614L22.726 5.59879L22.7277 5.59845H29.7976V5.60384ZM22.7294 6.55141C21.9332 6.55143 21.1754 7.13264 20.4662 8.11795C19.7772 9.07556 19.291 10.1938 18.9667 10.8884C18.8636 11.1094 18.3502 12.4434 17.554 14.5534C16.7675 16.6383 15.7231 19.4319 14.5724 22.5213C12.271 28.7 9.54581 36.0588 7.61292 41.2901C7.58531 41.3651 7.63921 41.4505 7.73019 41.4505H20.7289C24.3041 41.4505 27.2132 38.5971 27.3032 35.0436L27.3054 34.8738V25.2186C27.3047 25.1737 27.3042 25.1288 27.3042 25.0838V24.93H27.3054V22.9865C27.3054 20.0007 27.3054 15.6674 27.5186 12.0786C27.6249 10.2898 27.7861 8.64893 28.0364 7.4417C28.1016 7.12703 28.1761 6.8277 28.2622 6.55477H27.3385V6.55141H22.7294ZM29.271 6.55477C29.0333 7.16057 28.8476 8.12901 28.7057 9.33552C28.5569 10.6009 28.4574 12.1122 28.391 13.7085C28.2582 16.9011 28.258 20.4248 28.258 22.9865V25.1976L28.2604 25.3011C28.2924 26.3745 28.5553 27.5542 28.9354 28.4781C29.1385 28.9724 29.3656 29.3693 29.5895 29.6337C29.8243 29.9114 29.9883 29.9664 30.0621 29.9664H30.711C30.7707 29.7823 30.8065 29.5551 30.8065 29.281V21.5277L30.8077 21.4166C30.8538 19.1348 32.3215 17.2022 34.3607 16.4671C34.0982 14.7124 33.6555 12.2403 32.8994 10.1831C32.5051 9.11073 32.0375 8.1841 31.49 7.53361C30.9638 6.90813 30.3988 6.57581 29.7767 6.55561L29.7163 6.55477H29.271ZM36.1847 17.1023C33.7407 17.1023 31.7593 19.0837 31.7593 21.5277V29.281L31.7576 29.397C31.7519 29.5938 31.7311 29.7841 31.6944 29.9652H36.5846C38.689 29.9651 40.3951 28.2591 40.3951 26.1546V17.1023H36.1847Z" fill="white" data-astro-cid-f7espo7c></path></svg></span>Forgebook</a><div class="site-nav-actions flex items-center gap-2 sm:gap-4"><button id="search-button" class="search-trigger hc-hover inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-secondary hover:text-primary hover:bg-surface-elevated transition-colors cursor-pointer" type="button" aria-label="Search notebooks" aria-keyshortcuts="Control+k Meta+k"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"></path></svg><span class="search-shortcut hidden sm:inline-flex items-center gap-0.5 text-xs badge rounded px-1.5 py-0.5"><kbd class="font-mono text-[10px]">⌘</kbd><kbd class="font-mono text-[10px]">K</kbd></span></button><button id="theme-toggle" class="theme-toggle-btn hc-hover p-2 sm:p-1.5 rounded-md text-secondary hover:text-primary hover:bg-surface-elevated transition-colors cursor-pointer" title="Toggle theme" aria-label="Toggle theme" data-astro-cid-l6lhmie6><!-- Sun (light mode) --><svg class="theme-icon theme-icon-light w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" data-astro-cid-l6lhmie6><circle cx="12" cy="12" r="5" data-astro-cid-l6lhmie6></circle><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" data-astro-cid-l6lhmie6></path></svg><!-- Moon (dark mode) --><svg class="theme-icon theme-icon-dark w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="display:none" data-astro-cid-l6lhmie6><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" data-astro-cid-l6lhmie6></path></svg><!-- Half circle (high contrast mode) --><svg class="theme-icon theme-icon-hc w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="display:none" data-astro-cid-l6lhmie6><circle cx="12" cy="12" r="10" data-astro-cid-l6lhmie6></circle><path d="M12 2a10 10 0 0 1 0 20" fill="currentColor" data-astro-cid-l6lhmie6></path></svg></button><script type="module" src="/forgebook/preview/pr-129/_astro/ThemeToggle.astro_astro_type_script_index_0_lang.Cji5fB3w.js"></script><a href="/forgebook/preview/pr-129/rss.xml" class="hc-hover inline-flex items-center justify-center rounded-md p-1.5 sm:p-2 text-secondary hover:text-primary hover:bg-surface-elevated transition-colors" title="RSS Feed" aria-label="RSS Feed"><svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6.18 15.64a2.18 2.18 0 0 1 2.18 2.18C8.36 19 7.38 20 6.18 20C5 20 4 19 4 17.82a2.18 2.18 0 0 1 2.18-2.18M4 4.44A15.56 15.56 0 0 1 19.56 20h-2.83A12.73 12.73 0 0 0 4 7.27V4.44m0 5.66a9.9 9.9 0 0 1 9.9 9.9h-2.83A7.07 7.07 0 0 0 4 12.93V10.1Z"></path></svg></a><a href="https://github.com/microsoft-foundry/forgebook" target="_blank" rel="noopener noreferrer" class="github-button hc-hover inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 sm:px-2.5 sm:py-1.5 text-sm text-secondary hover:text-primary border border-subtle hover:border-muted hover:bg-surface-elevated transition-colors" aria-label="View on GitHub"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"></path></svg><!-- Desktop: full path, Tablet: repo name only, Mobile: icon only --><span class="hidden lg:inline">microsoft-foundry/forgebook</span><span class="hidden md:inline lg:hidden">forgebook</span><span id="github-stars" class="inline-flex items-center gap-1 ml-0.5 sm:ml-1 pl-1.5 border-l border-subtle" data-repo="microsoft-foundry/forgebook" style><svg class="w-3.5 h-3.5 text-yellow-500" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg><span class="font-medium" id="github-star-count">45</span></span></a><script type="module">var e=document.getElementById(`github-stars`),t=document.getElementById(`github-star-count`);if(e&&t&&!t.textContent){let n=e.dataset.repo;fetch(`https://api.github.com/repos/${n}`,{headers:{Accept:`application/vnd.github.v3+json`}}).then(e=>e.ok?e.json():null).then(n=>{if(n&&typeof n.stargazers_count==`number`){let r=n.stargazers_count;t.textContent=r>=1e3?(r/1e3).toFixed(1).replace(/\.0$/,``)+`k`:r.toString(),e.style.display=``}}).catch(()=>{})}</script></div></nav></header><main data-pagefind-body class="max-w-6xl mx-auto px-4 py-8"><header class="max-w-4xl mx-auto mb-8 lg:max-w-none lg:pr-[252px]"><div class="lg:max-w-4xl"><h1 data-pagefind-meta="title" class="text-3xl font-bold text-primary mb-4">Run live and fast transcription with MAI models</h1><p data-pagefind-meta="description" class="text-lg text-secondary mb-6">Use MAI-Transcribe-2-Streaming for live captions and MAI-Transcribe-2 for meeting transcription, with diarization, timestamps, and phrase-list guidance.</p><div class="flex flex-wrap gap-3"><!-- Open button group (GitHub primary + VS Code dropdown) --><div class="relative" id="open-container"><div class="inline-flex items-center"><a id="github-btn" href="https://github.com/microsoft-foundry/forgebook/blob/main/notebooks/mai-transcribe-2.ipynb" target="_blank" rel="noopener noreferrer" data-slug="mai-transcribe-2" class="notebook-action hc-hover inline-flex items-center gap-2 px-4 py-2 text-sm font-medium btn-primary rounded-l-lg transition-colors border-r-0"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"></path></svg>Open in GitHub</a><button id="vscode-dropdown-btn" data-slug="mai-transcribe-2" data-vscode-url="https://vscode.dev/github/microsoft-foundry/forgebook/blob/main/notebooks/mai-transcribe-2.ipynb" data-insiders-url="https://insiders.vscode.dev/github/microsoft-foundry/forgebook/blob/main/notebooks/mai-transcribe-2.ipynb" class="notebook-action hc-hover inline-flex items-center px-2 py-2 text-sm font-medium btn-primary rounded-r-lg transition-colors cursor-pointer" aria-haspopup="menu" aria-expanded="false" aria-label="Open options"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg></button></div><div id="vscode-dropdown" class="absolute left-0 mt-2 w-80 max-w-[calc(100vw-2rem)] dropdown-menu rounded-lg shadow-lg py-1 z-50 hidden" role="menu" aria-label="Open options"><button role="menuitem" data-version="stable" class="vscode-version-option dropdown-item w-full flex items-center gap-3 px-4 py-2 text-sm transition-colors text-left whitespace-nowrap"><svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><mask id="vs-stable-mask" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><path fill-rule="evenodd" clip-rule="evenodd" d="M70.9119 99.3171C72.4869 99.9307 74.2828 99.8914 75.8725 99.1264L96.4608 89.2197C98.6242 88.1787 100 85.9892 100 83.5872V16.4133C100 14.0113 98.6243 11.8218 96.4609 10.7808L75.8725 0.873756C73.7862 -0.130129 71.3446 0.11576 69.5135 1.44695C69.252 1.63711 69.0028 1.84943 68.769 2.08341L29.3551 38.0415L12.1872 25.0096C10.589 23.7965 8.35363 23.8959 6.86933 25.2461L1.36303 30.2549C-0.452552 31.9064 -0.454633 34.7627 1.35853 36.417L16.2471 50.0001L1.35853 63.5832C-0.454633 65.2374 -0.452552 68.0938 1.36303 69.7453L6.86933 74.7541C8.35363 76.1043 10.589 76.2037 12.1872 74.9905L29.3551 61.9587L68.769 97.9167C69.3925 98.5406 70.1246 99.0104 70.9119 99.3171ZM75.0152 27.2989L45.1091 50.0001L75.0152 72.7012V27.2989Z" fill="white"></path></mask><g mask="url(#vs-stable-mask)"><path d="M96.4614 10.7962L75.8569 0.875542C73.4719 -0.272773 70.6217 0.211611 68.75 2.08333L1.29858 63.5832C-0.515693 65.2373 -0.513607 68.0937 1.30308 69.7452L6.81272 74.754C8.29793 76.1042 10.5347 76.2036 12.1338 74.9905L93.3609 13.3699C96.086 11.3026 100 13.2462 100 16.6667V16.4275C100 14.0265 98.6246 11.8378 96.4614 10.7962Z" fill="#0065A9"></path><path d="M96.4614 89.2038L75.8569 99.1245C73.4719 100.273 70.6217 99.7884 68.75 97.9167L1.29858 36.4169C-0.515693 34.7627 -0.513607 31.9063 1.30308 30.2548L6.81272 25.246C8.29793 23.8958 10.5347 23.7964 12.1338 25.0095L93.3609 86.6301C96.086 88.6974 100 86.7538 100 83.3334V83.5726C100 85.9735 98.6246 88.1622 96.4614 89.2038Z" fill="#007ACC"></path><path d="M75.8578 99.1263C73.4721 100.274 70.6219 99.7885 68.75 97.9166C71.0564 100.223 75 98.5895 75 95.3278V4.67213C75 1.41039 71.0564 -0.223106 68.75 2.08329C70.6219 0.211402 73.4721 -0.273666 75.8578 0.873633L96.4587 10.7807C98.6234 11.8217 100 14.0112 100 16.4132V83.5871C100 85.9891 98.6234 88.1786 96.4586 89.2196L75.8578 99.1263Z" fill="#1F9CF0"></path></g></svg><span>Open in VS Code for the Web</span></button><button role="menuitem" data-version="insiders" class="vscode-version-option dropdown-item w-full flex items-center gap-3 px-4 py-2 text-sm transition-colors text-left whitespace-nowrap"><svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><mask id="vs-insiders-mask" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><path fill-rule="evenodd" clip-rule="evenodd" d="M70.9119 99.3171C72.4869 99.9307 74.2828 99.8914 75.8725 99.1264L96.4608 89.2197C98.6242 88.1787 100 85.9892 100 83.5872V16.4133C100 14.0113 98.6243 11.8218 96.4609 10.7808L75.8725 0.873756C73.7862 -0.130129 71.3446 0.11576 69.5135 1.44695C69.252 1.63711 69.0028 1.84943 68.769 2.08341L29.3551 38.0415L12.1872 25.0096C10.589 23.7965 8.35363 23.8959 6.86933 25.2461L1.36303 30.2549C-0.452552 31.9064 -0.454633 34.7627 1.35853 36.417L16.2471 50.0001L1.35853 63.5832C-0.454633 65.2374 -0.452552 68.0938 1.36303 69.7453L6.86933 74.7541C8.35363 76.1043 10.589 76.2037 12.1872 74.9905L29.3551 61.9587L68.769 97.9167C69.3925 98.5406 70.1246 99.0104 70.9119 99.3171ZM75.0152 27.2989L45.1091 50.0001L75.0152 72.7012V27.2989Z" fill="white"></path></mask><g mask="url(#vs-insiders-mask)"><path d="M96.4614 10.7962L75.8569 0.875542C73.4719 -0.272773 70.6217 0.211611 68.75 2.08333L1.29858 63.5832C-0.515693 65.2373 -0.513607 68.0937 1.30308 69.7452L6.81272 74.754C8.29793 76.1042 10.5347 76.2036 12.1338 74.9905L93.3609 13.3699C96.086 11.3026 100 13.2462 100 16.6667V16.4275C100 14.0265 98.6246 11.8378 96.4614 10.7962Z" fill="#009a7c"></path><path d="M96.4614 89.2038L75.8569 99.1245C73.4719 100.273 70.6217 99.7884 68.75 97.9167L1.29858 36.4169C-0.515693 34.7627 -0.513607 31.9063 1.30308 30.2548L6.81272 25.246C8.29793 23.8958 10.5347 23.7964 12.1338 25.0095L93.3609 86.6301C96.086 88.6974 100 86.7538 100 83.3334V83.5726C100 85.9735 98.6246 88.1622 96.4614 89.2038Z" fill="#00b294"></path><path d="M75.8578 99.1263C73.4721 100.274 70.6219 99.7885 68.75 97.9166C71.0564 100.223 75 98.5895 75 95.3278V4.67213C75 1.41039 71.0564 -0.223106 68.75 2.08329C70.6219 0.211402 73.4721 -0.273666 75.8578 0.873633L96.4587 10.7807C98.6234 11.8217 100 14.0112 100 16.4132V83.5871C100 85.9891 98.6234 88.1786 96.4586 89.2196L75.8578 99.1263Z" fill="#24bfa5"></path></g></svg><span>Open in VS Code Insiders for the Web</span></button></div></div><!-- Markdown Button with Dropdown --><div class="relative" id="markdown-container"><div class="inline-flex items-center"><button id="copy-markdown-btn" data-slug="mai-transcribe-2" class="notebook-action hc-hover inline-flex items-center gap-2 px-4 py-2 text-sm font-medium btn-secondary rounded-l-lg transition-colors cursor-pointer border-r-0" aria-label="Copy page"><svg class="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.503 4.627L5.5 6.75v10.504a3.25 3.25 0 0 0 3.25 3.25h8.616a2.25 2.25 0 0 1-2.122 1.5H8.75A4.75 4.75 0 0 1 4 17.254V6.75c0-.98.627-1.815 1.503-2.123M17.75 2A2.25 2.25 0 0 1 20 4.25v13a2.25 2.25 0 0 1-2.25 2.25h-9a2.25 2.25 0 0 1-2.25-2.25v-13A2.25 2.25 0 0 1 8.75 2zm0 1.5h-9a.75.75 0 0 0-.75.75v13c0 .414.336.75.75.75h9a.75.75 0 0 0 .75-.75v-13a.75.75 0 0 0-.75-.75"></path></svg><span id="copy-btn-text" class="hidden sm:inline">Copy page</span></button><button id="markdown-dropdown-btn" class="notebook-action hc-hover inline-flex items-center px-2 py-2 text-sm font-medium btn-secondary rounded-r-lg transition-colors cursor-pointer" aria-haspopup="true" aria-expanded="false" aria-label="Markdown options"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg></button></div><div id="markdown-dropdown" class="absolute left-0 mt-2 w-52 dropdown-menu rounded-lg shadow-lg py-1 z-50 hidden" role="menu"><button id="dropdown-copy-markdown" data-slug="mai-transcribe-2" class="dropdown-item w-full flex items-center gap-3 px-4 py-2 text-sm transition-colors text-left" role="menuitem"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg><span id="dropdown-copy-text">Copy in Markdown</span></button><a id="view-markdown-link" href="/forgebook/preview/pr-129/notebook/mai-transcribe-2.md" data-slug="mai-transcribe-2" class="dropdown-item flex items-center gap-3 px-4 py-2 text-sm transition-colors" role="menuitem"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>View in Markdown</a></div></div><!-- Share Button with Dropdown --><div class="relative" id="share-container"><div class="inline-flex items-center"><button id="share-btn" data-slug="mai-transcribe-2" data-share-url="/forgebook/preview/pr-129/notebook/mai-transcribe-2/" data-share-title="Run live and fast transcription with MAI models" class="notebook-action hc-hover inline-flex items-center gap-2 px-4 py-2 text-sm font-medium btn-secondary rounded-l-lg transition-colors cursor-pointer border-r-0" aria-label="Share"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg><span id="share-btn-text" class="hidden sm:inline">Share</span></button><button id="share-dropdown-btn" class="notebook-action hc-hover inline-flex items-center px-2 py-2 text-sm font-medium btn-secondary rounded-r-lg transition-colors cursor-pointer" aria-haspopup="true" aria-expanded="false" aria-label="Share options"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg></button></div><div id="share-dropdown" class="absolute right-0 mt-2 w-48 dropdown-menu rounded-lg shadow-lg py-1 z-50 hidden" role="menu"><button id="copy-link-btn" class="share-menu-item dropdown-item w-full flex items-center gap-3 px-4 py-2 text-sm transition-colors text-left" role="menuitem"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg><span id="copy-link-text">Copy Link</span></button><a id="share-x" href="#" target="_blank" rel="noopener noreferrer" class="share-menu-item dropdown-item flex items-center gap-3 px-4 py-2 text-sm transition-colors" role="menuitem"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"></path></svg>Share on X</a><a id="share-linkedin" href="#" target="_blank" rel="noopener noreferrer" class="share-menu-item dropdown-item flex items-center gap-3 px-4 py-2 text-sm transition-colors" role="menuitem"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"></path></svg>Share on LinkedIn</a><button id="native-share-btn" class="share-menu-item dropdown-item hidden w-full items-center gap-3 px-4 py-2 text-sm transition-colors text-left border-t border-subtle mt-1 pt-2" role="menuitem"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>More options...</button></div></div></div><script type="module" src="/forgebook/preview/pr-129/_astro/NotebookActions.astro_astro_type_script_index_0_lang.B3ArTpoi.js"></script></div></header><section class="max-w-5xl mx-auto mb-8 lg:max-w-none lg:pr-[252px]"><div class="lg:max-w-5xl"><h2 class="text-sm font-medium text-muted uppercase tracking-wide mb-3">Author</h2><div class="flex flex-wrap gap-2"><div class="w-full sm:w-80 flex items-start justify-between gap-3 p-2 rounded-lg hover:bg-surface-elevated transition-colors overflow-hidden"><div class="flex items-center gap-3 min-w-0 overflow-hidden"><a href="https://github.com/nicholasdbrady" target="_blank" rel="noopener noreferrer" class="shrink-0" aria-label="Nick Brady on GitHub"><img src="https://github.com/nicholasdbrady.png?size=200" alt="Nick Brady's avatar" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name=Nick%20Brady&amp;size=200&amp;background=6366f1&amp;color=fff&amp;bold=true';" class="w-14 h-14 rounded-full border-2 border-subtle bg-surface-elevated" loading="lazy"></a><div class="min-w-0 overflow-hidden"><div class="font-medium text-primary truncate">Nick Brady</div><div class="text-sm text-muted truncate">Principal Product Manager</div><div class="text-sm text-muted truncate">@nicholasdbrady</div></div></div><div class="flex flex-col items-center gap-0.5 text-muted"><a href="https://github.com/nicholasdbrady" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center rounded-md p-1 hover:bg-surface-elevated hover:text-primary transition-colors" aria-label="GitHub"><svg class="w-[18px] h-[18px]" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"></path></svg></a><a href="https://www.linkedin.com/in/nicholasdbrady" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center rounded-md p-1 hover:bg-surface-elevated hover:text-primary transition-colors" aria-label="LinkedIn"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"></path></svg></a><a href="https://x.com/nicholasdbrady" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center rounded-md p-1 hover:bg-surface-elevated hover:text-primary transition-colors" aria-label="X"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"></path></svg></a></div></div></div></div></section><div class="flex justify-center"><article class="max-w-4xl w-full"><!-- Notebook Content --><section class="prose prose-slate dark:prose-invert max-w-none"><div class="notebook-content"><div class="nb-notebook"><div class="nb-worksheet"><div class="nb-cell nb-markdown-cell"><p>Choose live captions when you need words as someone speaks, or fast file
+transcription when you need speaker labels and timestamps after a recording.
+This local Gradio app lets you try both with MAI-Transcribe-2 models. It's for
+Python developers adding transcription to meeting, media, or captioning apps.
+Use recordings you have permission to process.</p>
+<p>After completing this recipe, you can:</p>
+<ul>
+<li>Configure a file transcription request with speaker labels and timestamps.</li>
+<li>Compare transcripts with and without a phrase-list hint.</li>
+<li>Interpret provisional and committed captions in a streaming response.</li>
+</ul>
+<h2>Watch the app transcribe a meeting</h2>
+<p>Watch the app transcribe a meeting as it plays. Then see how to save the
+recording and transcribe it again as a file, with labels identifying each
+speaker.</p>
+<p>The video has audio and English captions.</p>
+<video controls="" preload="metadata" aria-label="Meeting app: live captions, download recording, and verbatim speaker-labeled file transcription" style="width:100%;height:auto">
+  <source src="/forgebook/preview/pr-129/notebook/media/mai-transcribe-2/05-meeting-app-workflow.mp4" type="video/mp4">
+  <track src="/forgebook/preview/pr-129/notebook/media/mai-transcribe-2/05-meeting-app-workflow.vtt" kind="captions" srclang="en" label="English">
+</video><p><a href="/forgebook/preview/pr-129/notebook/media/mai-transcribe-2/05-meeting-app-workflow.mp4">Download the walkthrough with audio</a>.</p>
+<h2>Scenarios to try</h2>
+<p>Explore the scenarios highlighted in the
+<a href="https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/mai-transcribe-2-highest-quality-transcription-at-the-fastest-speed-and-lowest-c/4550972">MAI-Transcribe-2 announcement</a>:</p>
+<ul>
+<li><strong>Meetings, interviews, and recorded calls:</strong> review speaker turns and
+domain-specific terms in a transcript.</li>
+<li><strong>Media and recorded presentations:</strong> use word timestamps to locate speech
+in the recording.</li>
+<li><strong>Live speech:</strong> watch provisional captions appear and change while a
+person speaks.</li>
+</ul>
+<h2>Choose an interface</h2>
+<table>
+<thead>
+<tr>
+<th>Need</th>
+<th>Interface</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A completed recording with speaker labels or timestamps</td>
+<td><a href="https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe">Fast transcription</a></td>
+<td>A transcript with optional speaker and timing information</td>
+</tr>
+<tr>
+<td>Captions while someone speaks</td>
+<td><a href="https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming-realtime">Realtime API</a></td>
+<td>Provisional and committed text as audio streams</td>
+</tr>
+</tbody></table>
+<p>Streaming is in public preview without an SLA and isn't recommended for
+production workloads. This app doesn't measure accuracy or latency; compare
+its results with your own audio instead.</p>
+<h2>Before you start</h2>
+<p>Estimated time, approximate:</p>
+<ul>
+<li><p><strong>Setup:</strong> 15 to 25 minutes to create the resource and streaming deployment
+and install dependencies. A clean dependency install took about 3 minutes
+in testing.</p>
+</li>
+<li><p><strong>App walkthrough:</strong> about 10 minutes.</p>
+</li>
+<li><p><strong>Optional API examples:</strong> about 5 minutes, including about 31 seconds of
+streaming.</p>
+</li>
+<li><p>Open this notebook from the Forgebook <code>notebooks/</code> directory with Python 3.11
+or later and Jupyter. Its <code>data/mai-transcribe-2/</code> folder contains the app, the
+sample recording, and the dependencies.</p>
+</li>
+<li><p><a href="https://learn.microsoft.com/azure/ai-services/multi-service-resource?pivots=azportal">Create a Microsoft Foundry resource for Speech</a>
+or use one you already have. For file transcription, choose a region
+marked as supported in the <strong>Transcribe with MAI-Transcribe</strong> column
+of the <a href="https://learn.microsoft.com/azure/ai-services/speech-service/regions?tabs=llmspeech">Speech service regions table</a>.
+The currently listed resource regions are <code>centralindia</code>, <code>centralus</code>, <code>eastus</code>,
+<code>northeurope</code>, <code>southeastasia</code>, <code>swedencentral</code>, <code>westeurope</code>, <code>westus</code>, and
+<code>westus2</code>. For live transcription, deploy MAI-Transcribe-2-Streaming and
+follow its <a href="https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming#availability-and-regions">availability guide</a>,
+which lists <code>centralus</code>, <code>eastus2</code>, <code>southeastasia</code>, and <code>swedencentral</code> as
+serving regions. This streaming serving-region list is distinct from the
+file model's resource-region list.
+Each path needs its endpoint and API key; both models can use the same
+resource when its region supports both.</p>
+</li>
+</ul>
+<blockquote>
+<p><strong>Authentication:</strong> MAI-Transcribe-2 supports both API keys and keyless
+Microsoft Entra ID authentication. This recipe uses API keys only for
+demonstration purposes; prefer Microsoft Entra ID for production workloads.
+To set it up, see <a href="https://learn.microsoft.com/azure/ai-services/speech-service/how-to-configure-azure-ad-auth">Configure Microsoft Entra authentication</a>.</p>
+</blockquote>
+<h3>Find the endpoint, key, and deployment</h3>
+<p>In the Azure portal, open your resource and select <strong>Keys and Endpoint</strong>;
+use its resource endpoint and a key for the app. For live audio, open your
+project in the Foundry portal, select <strong>Build</strong> &gt; <strong>Models</strong> &gt; <strong>Deploy a
+base model</strong>, find MAI-Transcribe-2-Streaming, and select <strong>Deploy</strong>. Note
+the deployment name on the Models page. The fast transcription API selects
+its model in the request and doesn't need a separate model deployment.</p>
+<p>Alternatively, in Bash with the <a href="https://learn.microsoft.com/cli/azure/">Azure CLI</a>
+signed in to the correct subscription, replace the two values below. The
+commands get the resource endpoint and key and list streaming deployments:</p>
+<pre><code class="language-bash">RESOURCE_GROUP="&lt;resource-group&gt;"
+RESOURCE_NAME="&lt;resource-name&gt;"
+MAI_ENDPOINT="&lt;span class="katex"&gt;&lt;span class="katex-mathml"&gt;&lt;math xmlns="http://www.w3.org/1998/Math/MathML"&gt;&lt;semantics&gt;&lt;mrow&gt;&lt;mo stretchy="false"&gt;(&lt;/mo&gt;&lt;mi&gt;a&lt;/mi&gt;&lt;mi&gt;z&lt;/mi&gt;&lt;mi&gt;c&lt;/mi&gt;&lt;mi&gt;o&lt;/mi&gt;&lt;mi&gt;g&lt;/mi&gt;&lt;mi&gt;n&lt;/mi&gt;&lt;mi&gt;i&lt;/mi&gt;&lt;mi&gt;t&lt;/mi&gt;&lt;mi&gt;i&lt;/mi&gt;&lt;mi&gt;v&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mi&gt;s&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mi&gt;r&lt;/mi&gt;&lt;mi&gt;v&lt;/mi&gt;&lt;mi&gt;i&lt;/mi&gt;&lt;mi&gt;c&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mi&gt;s&lt;/mi&gt;&lt;mi&gt;a&lt;/mi&gt;&lt;mi&gt;c&lt;/mi&gt;&lt;mi&gt;c&lt;/mi&gt;&lt;mi&gt;o&lt;/mi&gt;&lt;mi&gt;u&lt;/mi&gt;&lt;mi&gt;n&lt;/mi&gt;&lt;mi&gt;t&lt;/mi&gt;&lt;mi&gt;s&lt;/mi&gt;&lt;mi&gt;h&lt;/mi&gt;&lt;mi&gt;o&lt;/mi&gt;&lt;mi&gt;w&lt;/mi&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mi&gt;r&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mi&gt;s&lt;/mi&gt;&lt;mi&gt;o&lt;/mi&gt;&lt;mi&gt;u&lt;/mi&gt;&lt;mi&gt;r&lt;/mi&gt;&lt;mi&gt;c&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mi&gt;g&lt;/mi&gt;&lt;mi&gt;r&lt;/mi&gt;&lt;mi&gt;o&lt;/mi&gt;&lt;mi&gt;u&lt;/mi&gt;&lt;mi&gt;p&lt;/mi&gt;&lt;mi mathvariant="normal"&gt;&amp;quot;&lt;/mi&gt;&lt;/mrow&gt;&lt;annotation encoding="application/x-tex"&gt;(az cognitiveservices account show --resource-group &amp;quot;&lt;/annotation&gt;&lt;/semantics&gt;&lt;/math&gt;&lt;/span&gt;&lt;span class="katex-html" aria-hidden="true"&gt;&lt;span class="katex-base"&gt;&lt;span class="katex-strut" style="height:1em;vertical-align:-0.25em;"&gt;&lt;/span&gt;&lt;span class="mopen"&gt;(&lt;/span&gt;&lt;span class="mord mathnormal"&gt;a&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.044em;"&gt;z&lt;/span&gt;&lt;span class="mord mathnormal"&gt;co&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0359em;"&gt;g&lt;/span&gt;&lt;span class="mord mathnormal"&gt;ni&lt;/span&gt;&lt;span class="mord mathnormal"&gt;t&lt;/span&gt;&lt;span class="mord mathnormal"&gt;i&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0359em;"&gt;v&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0278em;"&gt;eser&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0359em;"&gt;v&lt;/span&gt;&lt;span class="mord mathnormal"&gt;i&lt;/span&gt;&lt;span class="mord mathnormal"&gt;ces&lt;/span&gt;&lt;span class="mord mathnormal"&gt;a&lt;/span&gt;&lt;span class="mord mathnormal"&gt;cco&lt;/span&gt;&lt;span class="mord mathnormal"&gt;u&lt;/span&gt;&lt;span class="mord mathnormal"&gt;n&lt;/span&gt;&lt;span class="mord mathnormal"&gt;t&lt;/span&gt;&lt;span class="mord mathnormal"&gt;s&lt;/span&gt;&lt;span class="mord mathnormal"&gt;h&lt;/span&gt;&lt;span class="mord mathnormal"&gt;o&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0269em;"&gt;w&lt;/span&gt;&lt;span class="mspace" style="margin-right:0.2222em;"&gt;&lt;/span&gt;&lt;span class="mbin"&gt;−&lt;/span&gt;&lt;span class="mspace" style="margin-right:0.2222em;"&gt;&lt;/span&gt;&lt;/span&gt;&lt;span class="katex-base"&gt;&lt;span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"&gt;&lt;/span&gt;&lt;span class="mord"&gt;−&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0278em;"&gt;r&lt;/span&gt;&lt;span class="mord mathnormal"&gt;eso&lt;/span&gt;&lt;span class="mord mathnormal"&gt;u&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0278em;"&gt;r&lt;/span&gt;&lt;span class="mord mathnormal"&gt;ce&lt;/span&gt;&lt;span class="mspace" style="margin-right:0.2222em;"&gt;&lt;/span&gt;&lt;span class="mbin"&gt;−&lt;/span&gt;&lt;span class="mspace" style="margin-right:0.2222em;"&gt;&lt;/span&gt;&lt;/span&gt;&lt;span class="katex-base"&gt;&lt;span class="katex-strut" style="height:0.8889em;vertical-align:-0.1944em;"&gt;&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0359em;"&gt;g&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0278em;"&gt;r&lt;/span&gt;&lt;span class="mord mathnormal"&gt;o&lt;/span&gt;&lt;span class="mord mathnormal"&gt;u&lt;/span&gt;&lt;span class="mord mathnormal"&gt;p&lt;/span&gt;&lt;span class="mord"&gt;&amp;quot;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;RESOURCE_GROUP" --name "$RESOURCE_NAME" --query properties.endpoint -o tsv)"
+MAI_API_KEY="&lt;span class="katex"&gt;&lt;span class="katex-mathml"&gt;&lt;math xmlns="http://www.w3.org/1998/Math/MathML"&gt;&lt;semantics&gt;&lt;mrow&gt;&lt;mo stretchy="false"&gt;(&lt;/mo&gt;&lt;mi&gt;a&lt;/mi&gt;&lt;mi&gt;z&lt;/mi&gt;&lt;mi&gt;c&lt;/mi&gt;&lt;mi&gt;o&lt;/mi&gt;&lt;mi&gt;g&lt;/mi&gt;&lt;mi&gt;n&lt;/mi&gt;&lt;mi&gt;i&lt;/mi&gt;&lt;mi&gt;t&lt;/mi&gt;&lt;mi&gt;i&lt;/mi&gt;&lt;mi&gt;v&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mi&gt;s&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mi&gt;r&lt;/mi&gt;&lt;mi&gt;v&lt;/mi&gt;&lt;mi&gt;i&lt;/mi&gt;&lt;mi&gt;c&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mi&gt;s&lt;/mi&gt;&lt;mi&gt;a&lt;/mi&gt;&lt;mi&gt;c&lt;/mi&gt;&lt;mi&gt;c&lt;/mi&gt;&lt;mi&gt;o&lt;/mi&gt;&lt;mi&gt;u&lt;/mi&gt;&lt;mi&gt;n&lt;/mi&gt;&lt;mi&gt;t&lt;/mi&gt;&lt;mi&gt;k&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mi&gt;y&lt;/mi&gt;&lt;mi&gt;s&lt;/mi&gt;&lt;mi&gt;l&lt;/mi&gt;&lt;mi&gt;i&lt;/mi&gt;&lt;mi&gt;s&lt;/mi&gt;&lt;mi&gt;t&lt;/mi&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mi&gt;r&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mi&gt;s&lt;/mi&gt;&lt;mi&gt;o&lt;/mi&gt;&lt;mi&gt;u&lt;/mi&gt;&lt;mi&gt;r&lt;/mi&gt;&lt;mi&gt;c&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mi&gt;g&lt;/mi&gt;&lt;mi&gt;r&lt;/mi&gt;&lt;mi&gt;o&lt;/mi&gt;&lt;mi&gt;u&lt;/mi&gt;&lt;mi&gt;p&lt;/mi&gt;&lt;mi mathvariant="normal"&gt;&amp;quot;&lt;/mi&gt;&lt;/mrow&gt;&lt;annotation encoding="application/x-tex"&gt;(az cognitiveservices account keys list --resource-group &amp;quot;&lt;/annotation&gt;&lt;/semantics&gt;&lt;/math&gt;&lt;/span&gt;&lt;span class="katex-html" aria-hidden="true"&gt;&lt;span class="katex-base"&gt;&lt;span class="katex-strut" style="height:1em;vertical-align:-0.25em;"&gt;&lt;/span&gt;&lt;span class="mopen"&gt;(&lt;/span&gt;&lt;span class="mord mathnormal"&gt;a&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.044em;"&gt;z&lt;/span&gt;&lt;span class="mord mathnormal"&gt;co&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0359em;"&gt;g&lt;/span&gt;&lt;span class="mord mathnormal"&gt;ni&lt;/span&gt;&lt;span class="mord mathnormal"&gt;t&lt;/span&gt;&lt;span class="mord mathnormal"&gt;i&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0359em;"&gt;v&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0278em;"&gt;eser&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0359em;"&gt;v&lt;/span&gt;&lt;span class="mord mathnormal"&gt;i&lt;/span&gt;&lt;span class="mord mathnormal"&gt;ces&lt;/span&gt;&lt;span class="mord mathnormal"&gt;a&lt;/span&gt;&lt;span class="mord mathnormal"&gt;cco&lt;/span&gt;&lt;span class="mord mathnormal"&gt;u&lt;/span&gt;&lt;span class="mord mathnormal"&gt;n&lt;/span&gt;&lt;span class="mord mathnormal"&gt;t&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0315em;"&gt;k&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0359em;"&gt;ey&lt;/span&gt;&lt;span class="mord mathnormal"&gt;s&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0197em;"&gt;l&lt;/span&gt;&lt;span class="mord mathnormal"&gt;i&lt;/span&gt;&lt;span class="mord mathnormal"&gt;s&lt;/span&gt;&lt;span class="mord mathnormal"&gt;t&lt;/span&gt;&lt;span class="mspace" style="margin-right:0.2222em;"&gt;&lt;/span&gt;&lt;span class="mbin"&gt;−&lt;/span&gt;&lt;span class="mspace" style="margin-right:0.2222em;"&gt;&lt;/span&gt;&lt;/span&gt;&lt;span class="katex-base"&gt;&lt;span class="katex-strut" style="height:0.6667em;vertical-align:-0.0833em;"&gt;&lt;/span&gt;&lt;span class="mord"&gt;−&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0278em;"&gt;r&lt;/span&gt;&lt;span class="mord mathnormal"&gt;eso&lt;/span&gt;&lt;span class="mord mathnormal"&gt;u&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0278em;"&gt;r&lt;/span&gt;&lt;span class="mord mathnormal"&gt;ce&lt;/span&gt;&lt;span class="mspace" style="margin-right:0.2222em;"&gt;&lt;/span&gt;&lt;span class="mbin"&gt;−&lt;/span&gt;&lt;span class="mspace" style="margin-right:0.2222em;"&gt;&lt;/span&gt;&lt;/span&gt;&lt;span class="katex-base"&gt;&lt;span class="katex-strut" style="height:0.8889em;vertical-align:-0.1944em;"&gt;&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0359em;"&gt;g&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0278em;"&gt;r&lt;/span&gt;&lt;span class="mord mathnormal"&gt;o&lt;/span&gt;&lt;span class="mord mathnormal"&gt;u&lt;/span&gt;&lt;span class="mord mathnormal"&gt;p&lt;/span&gt;&lt;span class="mord"&gt;&amp;quot;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;RESOURCE_GROUP" --name "$RESOURCE_NAME" --query key1 -o tsv)"
+export MAI_ENDPOINT MAI_API_KEY
+az cognitiveservices account deployment list --resource-group "&lt;span class="katex"&gt;&lt;span class="katex-mathml"&gt;&lt;math xmlns="http://www.w3.org/1998/Math/MathML"&gt;&lt;semantics&gt;&lt;mrow&gt;&lt;mi&gt;R&lt;/mi&gt;&lt;mi&gt;E&lt;/mi&gt;&lt;mi&gt;S&lt;/mi&gt;&lt;mi&gt;O&lt;/mi&gt;&lt;mi&gt;U&lt;/mi&gt;&lt;mi&gt;R&lt;/mi&gt;&lt;mi&gt;C&lt;/mi&gt;&lt;msub&gt;&lt;mi&gt;E&lt;/mi&gt;&lt;mi&gt;G&lt;/mi&gt;&lt;/msub&gt;&lt;mi&gt;R&lt;/mi&gt;&lt;mi&gt;O&lt;/mi&gt;&lt;mi&gt;U&lt;/mi&gt;&lt;mi&gt;P&lt;/mi&gt;&lt;mi mathvariant="normal"&gt;&amp;quot;&lt;/mi&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mi&gt;n&lt;/mi&gt;&lt;mi&gt;a&lt;/mi&gt;&lt;mi&gt;m&lt;/mi&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mi mathvariant="normal"&gt;&amp;quot;&lt;/mi&gt;&lt;/mrow&gt;&lt;annotation encoding="application/x-tex"&gt;RESOURCE_GROUP&amp;quot; --name &amp;quot;&lt;/annotation&gt;&lt;/semantics&gt;&lt;/math&gt;&lt;/span&gt;&lt;span class="katex-html" aria-hidden="true"&gt;&lt;span class="katex-base"&gt;&lt;span class="katex-strut" style="height:0.8444em;vertical-align:-0.15em;"&gt;&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0077em;"&gt;R&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0576em;"&gt;E&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0576em;"&gt;S&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0278em;"&gt;O&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.109em;"&gt;U&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0077em;"&gt;R&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0715em;"&gt;C&lt;/span&gt;&lt;span class="mord"&gt;&lt;span class="mord mathnormal" style="margin-right:0.0576em;"&gt;E&lt;/span&gt;&lt;span class="msupsub"&gt;&lt;span class="vlist-t vlist-t2"&gt;&lt;span class="vlist-r"&gt;&lt;span class="vlist" style="height:0.3283em;"&gt;&lt;span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"&gt;&lt;span class="pstrut" style="height:2.7em;"&gt;&lt;/span&gt;&lt;span class="katex-sizing reset-size6 size3 mtight"&gt;&lt;span class="mord mathnormal mtight"&gt;G&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span class="vlist-s"&gt;​&lt;/span&gt;&lt;/span&gt;&lt;span class="vlist-r"&gt;&lt;span class="vlist" style="height:0.15em;"&gt;&lt;span&gt;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0077em;"&gt;R&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.0278em;"&gt;O&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.109em;"&gt;U&lt;/span&gt;&lt;span class="mord mathnormal" style="margin-right:0.1389em;"&gt;P&lt;/span&gt;&lt;span class="mord"&gt;&amp;quot;&lt;/span&gt;&lt;span class="mspace" style="margin-right:0.2222em;"&gt;&lt;/span&gt;&lt;span class="mbin"&gt;−&lt;/span&gt;&lt;span class="mspace" style="margin-right:0.2222em;"&gt;&lt;/span&gt;&lt;/span&gt;&lt;span class="katex-base"&gt;&lt;span class="katex-strut" style="height:0.7778em;vertical-align:-0.0833em;"&gt;&lt;/span&gt;&lt;span class="mord"&gt;−&lt;/span&gt;&lt;span class="mord mathnormal"&gt;nam&lt;/span&gt;&lt;span class="mord mathnormal"&gt;e&lt;/span&gt;&lt;span class="mord"&gt;&amp;quot;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;RESOURCE_NAME" --query "[?properties.model.name=='MAI-Transcribe-2-Streaming'].name" -o tsv
+</code></pre>
+<p>The list command finds existing deployments; create one in Foundry first if
+the list is empty. For the API examples, export <code>MAI_STREAMING_DEPLOYMENT</code>
+with the deployment name if it differs from <code>MAI-Transcribe-2-Streaming</code>.
+If streaming uses a different resource, repeat the endpoint and key lookup
+for that resource and export them as <code>MAI_STREAMING_ENDPOINT</code> and
+<code>MAI_STREAMING_API_KEY</code>. Start Jupyter from the same shell so the kernel
+inherits these variables. For the app, enter the endpoint, key, and deployment
+name in <strong>Settings</strong>; shell variables are for the API examples only.
+See the CLI references for <a href="https://learn.microsoft.com/cli/azure/cognitiveservices/account">accounts</a>,
+<a href="https://learn.microsoft.com/cli/azure/cognitiveservices/account/keys">keys</a>,
+and <a href="https://learn.microsoft.com/cli/azure/cognitiveservices/account/deployment">deployments</a>.
+Don't print or share keys, enable shell tracing, or save keys in the notebook.</p>
+<ul>
+<li>Use recordings you have permission to process and obtain any required
+consent. The app sends audio to Azure. Enter keys in the app, not in the
+notebook or source files.</li>
+</ul>
+<blockquote class="notebook-callout notebook-callout-note" data-callout="note" aria-label="Note callout">
+<div class="notebook-callout-title"><span class="notebook-callout-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" focusable="false"><path fill="currentColor" d="M12.002 1.999c5.523 0 10.001 4.478 10.001 10.002c0 5.523-4.478 10.001-10.001 10.001C6.478 22.002 2 17.524 2 12.001C2 6.477 6.478 1.999 12.002 1.999m0 1.5a8.502 8.502 0 1 0 0 17.003a8.502 8.502 0 0 0 0-17.003M12 10.5a.75.75 0 0 1 .75.75v5a.75.75 0 0 1-1.5 0v-5a.75.75 0 0 1 .75-.75M12 9a1 1 0 1 0 0-2a1 1 0 0 0 0 2"></path></svg></span><strong>Note</strong></div><p>App transcription requests are billed. Check
+<a href="https://azure.microsoft.com/pricing/details/ai-foundry-models/microsoft/">current pricing</a>
+before submitting audio.</p>
+</blockquote>
+<p>Install the app dependencies and PyAV, which prepares the sample recording for
+the optional API examples.</p>
+</div><div class="nb-cell nb-code-cell"><div class="nb-input"><pre class="language-python"><code class="language-python" data-language="python"><span class="token operator">%</span>pip install <span class="token operator">-</span>r data<span class="token operator">/</span>mai<span class="token operator">-</span>transcribe<span class="token operator">-</span><span class="token number">2</span><span class="token operator">/</span>requirements<span class="token punctuation">.</span>txt av</code></pre></div></div><div class="nb-cell nb-markdown-cell"><p><strong>Expected output:</strong> pip reports installed or already-satisfied packages.</p>
+<h2>Launch the local Gradio app</h2>
+<p>Run the next cell to launch the app inline in the notebook; Gradio also
+provides a local URL if you prefer a separate browser tab. Open <strong>Settings</strong>
+on the left. The next cell displays the app and a local URL. Under <strong>Model
+configuration</strong>, enter the endpoint and API key for the model you want to
+use. If your streaming deployment has a custom name, enter that name under
+<strong>MAI-Transcribe-2-Streaming</strong>.</p>
+<ul>
+<li>Live speech: select the microphone, wait for the connection, and speak.
+Stop to finish the transcript. Select <strong>Download recording</strong> to save a WAV
+that you can also submit as a file.</li>
+<li>Recorded audio: attach a WAV, MP3, or FLAC file of up to 25 MiB. Open
+<strong>Options</strong> on the right to choose <strong>Speaker labels</strong>, <strong>Word</strong> timestamps,
+or <strong>Key phrases</strong> such as names and product terms. Select the up arrow to
+submit it. Separate key phrases with commas or newlines.</li>
+</ul>
+<p>Compare the transcript, speaker turns, and times with the source audio. Try
+the settings that matter for your scenario. Attaching a file alone doesn't
+send a request.</p>
+</div><div class="nb-cell nb-code-cell"><div class="nb-input"><pre class="language-python"><code class="language-python" data-language="python"><span class="token comment"># Displays the app inline; it prints no output of its own.</span>
+<span class="token keyword">import</span> sys
+<span class="token keyword">from</span> pathlib <span class="token keyword">import</span> Path
+
+APP_DIR <span class="token operator">=</span> Path<span class="token punctuation">(</span><span class="token string">"data/mai-transcribe-2"</span><span class="token punctuation">)</span><span class="token punctuation">.</span>resolve<span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">if</span> <span class="token builtin">str</span><span class="token punctuation">(</span>APP_DIR<span class="token punctuation">)</span> <span class="token keyword">not</span> <span class="token keyword">in</span> sys<span class="token punctuation">.</span>path<span class="token punctuation">:</span>
+    sys<span class="token punctuation">.</span>path<span class="token punctuation">.</span>insert<span class="token punctuation">(</span><span class="token number">0</span><span class="token punctuation">,</span> <span class="token builtin">str</span><span class="token punctuation">(</span>APP_DIR<span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token keyword">from</span> app <span class="token keyword">import</span> MAX_UPLOAD_BYTES<span class="token punctuation">,</span> build_app  <span class="token comment"># noqa: E402</span>
+
+demo <span class="token operator">=</span> build_app<span class="token punctuation">(</span><span class="token punctuation">)</span>
+demo<span class="token punctuation">.</span>launch<span class="token punctuation">(</span>
+    server_name<span class="token operator">=</span><span class="token string">"127.0.0.1"</span><span class="token punctuation">,</span>
+    share<span class="token operator">=</span><span class="token boolean">False</span><span class="token punctuation">,</span>
+    inline<span class="token operator">=</span><span class="token boolean">True</span><span class="token punctuation">,</span>
+    prevent_thread_lock<span class="token operator">=</span><span class="token boolean">True</span><span class="token punctuation">,</span>
+    show_error<span class="token operator">=</span><span class="token boolean">False</span><span class="token punctuation">,</span>
+    max_file_size<span class="token operator">=</span>MAX_UPLOAD_BYTES<span class="token punctuation">,</span>
+<span class="token punctuation">)</span></code></pre></div></div><div class="nb-cell nb-markdown-cell"><h2>Explore the APIs with the sample</h2>
+<p>The walkthrough and saved results show the sample without requiring you to
+run these cells. To explore the requests behind the app, run the optional
+examples below. They use the fast transcription API for the file and the
+Realtime API for streaming. Outputs can vary between runs.</p>
+<h3>Before running the API examples</h3>
+<ul>
+<li>The examples use API keys, like the app. Set <code>MAI_API_KEY</code> to a key from
+the Speech resource's <strong>Keys and Endpoint</strong> page in the Azure portal. If
+streaming uses another resource, also set <code>MAI_STREAMING_API_KEY</code>.</li>
+<li>Set <code>MAI_ENDPOINT</code> to the Speech resource's HTTPS base endpoint, for example
+<code>https://&lt;resource&gt;.services.ai.azure.com</code>.</li>
+<li>For the streaming example, deploy MAI-Transcribe-2-Streaming. If its
+deployment name differs, set <code>MAI_STREAMING_DEPLOYMENT</code>; if it's on another
+resource, set <code>MAI_STREAMING_ENDPOINT</code> to that resource's base endpoint.
+Use the portal or CLI steps above to find these values.</li>
+</ul>
+<p>The examples use the <a href="https://learn.microsoft.com/rest/api/speechtotext/transcriptions/transcribe">fast transcription REST API</a>
+and the <a href="https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming-realtime">Realtime API</a>.</p>
+<p>Running all the examples sends three file requests and streams the 31-second
+sample once. Those requests are billed separately from app requests.</p>
+<p>The next cell decodes the bundled <code>meeting_b.m4a</code> to a temporary mono 16-kHz
+PCM WAV. The cleanup step at the end removes it. <code>recipe_helpers.py</code> handles
+the conversion and shortens printed transcript lines.</p>
+</div><div class="nb-cell nb-code-cell"><div class="nb-input" data-prompt-number="1"><pre class="language-python"><code class="language-python" data-language="python"><span class="token keyword">import</span> json
+<span class="token keyword">import</span> os
+<span class="token keyword">import</span> sys
+<span class="token keyword">import</span> wave
+<span class="token keyword">from</span> pathlib <span class="token keyword">import</span> Path
+<span class="token keyword">from</span> urllib<span class="token punctuation">.</span>parse <span class="token keyword">import</span> urlsplit
+
+<span class="token keyword">import</span> requests
+
+DATA_DIR <span class="token operator">=</span> Path<span class="token punctuation">(</span><span class="token string">"data/mai-transcribe-2/"</span><span class="token punctuation">)</span>
+sys<span class="token punctuation">.</span>path<span class="token punctuation">.</span>insert<span class="token punctuation">(</span><span class="token number">0</span><span class="token punctuation">,</span> <span class="token builtin">str</span><span class="token punctuation">(</span>DATA_DIR<span class="token punctuation">.</span>resolve<span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token keyword">from</span> recipe_helpers <span class="token keyword">import</span> excerpt<span class="token punctuation">,</span> prepare_recording  <span class="token comment"># noqa: E402</span>
+
+session_files<span class="token punctuation">,</span> AUDIO <span class="token operator">=</span> prepare_recording<span class="token punctuation">(</span>DATA_DIR <span class="token operator">/</span> <span class="token string">"meeting_b.m4a"</span><span class="token punctuation">)</span>
+<span class="token keyword">with</span> wave<span class="token punctuation">.</span><span class="token builtin">open</span><span class="token punctuation">(</span><span class="token builtin">str</span><span class="token punctuation">(</span>AUDIO<span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token string">"rb"</span><span class="token punctuation">)</span> <span class="token keyword">as</span> audio<span class="token punctuation">:</span>
+    <span class="token keyword">print</span><span class="token punctuation">(</span>
+        <span class="token string-interpolation"><span class="token string">f"Prepared: </span><span class="token interpolation"><span class="token punctuation">{</span>audio<span class="token punctuation">.</span>getnframes<span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">/</span> audio<span class="token punctuation">.</span>getframerate<span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">:</span><span class="token format-spec">.3f</span><span class="token punctuation">}</span></span><span class="token string">s, "</span></span>
+        <span class="token string-interpolation"><span class="token string">f"</span><span class="token interpolation"><span class="token punctuation">{</span>audio<span class="token punctuation">.</span>getframerate<span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">}</span></span><span class="token string"> Hz, </span><span class="token interpolation"><span class="token punctuation">{</span>audio<span class="token punctuation">.</span>getnchannels<span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">}</span></span><span class="token string"> channel"</span></span>
+    <span class="token punctuation">)</span></code></pre></div><div class="nb-output" data-prompt-number="1"><pre class="language-python">Prepared<span class="token punctuation">:</span> <span class="token number">31</span><span class="token punctuation">.</span>221s<span class="token punctuation">,</span> <span class="token number">16000</span> Hz<span class="token punctuation">,</span> <span class="token number">1</span> channel
+</pre></div></div><div class="nb-cell nb-markdown-cell"><p><strong>Expected output:</strong> Prepared: 31.221s, 16000 Hz, 1 channel.
+<a href="/forgebook/preview/pr-129/notebook/media/mai-transcribe-2/07-meeting-sample-transcript.txt">Read the sample transcript</a>.
+Recording source: <a href="https://microsoft.ai/models/mai-transcribe-2/">Microsoft AI</a>.</p>
+<h2>Who said what: speaker diarization</h2>
+<p>The <a href="https://learn.microsoft.com/rest/api/speechtotext/transcriptions/transcribe?view=rest-speechtotext-2025-10-15">fast transcription API</a>
+accepts the audio and a JSON <code>definition</code> as multipart form data.
+<code>enhancedMode.enabled</code> and <code>enhancedMode.model</code> select MAI-Transcribe-2; both
+are required, and no model deployment is needed. <code>with_options</code> adds the
+model options used below. This cell reads the key and defines the helpers without
+sending a request.</p>
+</div><div class="nb-cell nb-code-cell"><div class="nb-input" data-prompt-number="2"><pre class="language-python"><code class="language-python" data-language="python"><span class="token keyword">def</span> <span class="token function">resource_root</span><span class="token punctuation">(</span>variable<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    value <span class="token operator">=</span> os<span class="token punctuation">.</span>environ<span class="token punctuation">[</span>variable<span class="token punctuation">]</span><span class="token punctuation">.</span>strip<span class="token punctuation">(</span><span class="token punctuation">)</span>
+    parsed <span class="token operator">=</span> urlsplit<span class="token punctuation">(</span>value<span class="token punctuation">)</span>
+    host <span class="token operator">=</span> parsed<span class="token punctuation">.</span>hostname <span class="token keyword">or</span> <span class="token string">""</span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span>
+        parsed<span class="token punctuation">.</span>scheme <span class="token operator">!=</span> <span class="token string">"https"</span>
+        <span class="token keyword">or</span> parsed<span class="token punctuation">.</span>netloc<span class="token punctuation">.</span>lower<span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">!=</span> host
+        <span class="token keyword">or</span> parsed<span class="token punctuation">.</span>path <span class="token keyword">not</span> <span class="token keyword">in</span> <span class="token punctuation">(</span><span class="token string">""</span><span class="token punctuation">,</span> <span class="token string">"/"</span><span class="token punctuation">)</span>
+        <span class="token keyword">or</span> parsed<span class="token punctuation">.</span>query
+        <span class="token keyword">or</span> parsed<span class="token punctuation">.</span>fragment
+        <span class="token keyword">or</span> <span class="token keyword">not</span> host<span class="token punctuation">.</span>endswith<span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token string">".services.ai.azure.com"</span><span class="token punctuation">,</span> <span class="token string">".cognitiveservices.azure.com"</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+    <span class="token punctuation">)</span><span class="token punctuation">:</span>
+        <span class="token keyword">raise</span> ValueError<span class="token punctuation">(</span><span class="token string-interpolation"><span class="token string">f"</span><span class="token interpolation"><span class="token punctuation">{</span>variable<span class="token punctuation">}</span></span><span class="token string"> must be an HTTPS Speech resource base endpoint."</span></span><span class="token punctuation">)</span>
+    <span class="token keyword">return</span> <span class="token string-interpolation"><span class="token string">f"https://</span><span class="token interpolation"><span class="token punctuation">{</span>host<span class="token punctuation">}</span></span><span class="token string">"</span></span>
+
+
+ENDPOINT <span class="token operator">=</span> resource_root<span class="token punctuation">(</span><span class="token string">"MAI_ENDPOINT"</span><span class="token punctuation">)</span>
+API_KEY <span class="token operator">=</span> os<span class="token punctuation">.</span>environ<span class="token punctuation">[</span><span class="token string">"MAI_API_KEY"</span><span class="token punctuation">]</span><span class="token punctuation">.</span>strip<span class="token punctuation">(</span><span class="token punctuation">)</span>
+BASE <span class="token operator">=</span> <span class="token punctuation">{</span><span class="token string">"enhancedMode"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span><span class="token string">"enabled"</span><span class="token punctuation">:</span> <span class="token boolean">True</span><span class="token punctuation">,</span> <span class="token string">"model"</span><span class="token punctuation">:</span> <span class="token string">"MAI-Transcribe-2"</span><span class="token punctuation">}</span><span class="token punctuation">}</span>
+
+
+<span class="token keyword">def</span> <span class="token function">transcribe</span><span class="token punctuation">(</span>definition<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token keyword">with</span> AUDIO<span class="token punctuation">.</span><span class="token builtin">open</span><span class="token punctuation">(</span><span class="token string">"rb"</span><span class="token punctuation">)</span> <span class="token keyword">as</span> audio<span class="token punctuation">:</span>
+        response <span class="token operator">=</span> requests<span class="token punctuation">.</span>post<span class="token punctuation">(</span>
+            <span class="token string-interpolation"><span class="token string">f"</span><span class="token interpolation"><span class="token punctuation">{</span>ENDPOINT<span class="token punctuation">}</span></span><span class="token string">/speechtotext/transcriptions:transcribe"</span></span><span class="token punctuation">,</span>
+            params<span class="token operator">=</span><span class="token punctuation">{</span><span class="token string">"api-version"</span><span class="token punctuation">:</span> <span class="token string">"2025-10-15"</span><span class="token punctuation">}</span><span class="token punctuation">,</span>
+            headers<span class="token operator">=</span><span class="token punctuation">{</span><span class="token string">"Ocp-Apim-Subscription-Key"</span><span class="token punctuation">:</span> API_KEY<span class="token punctuation">}</span><span class="token punctuation">,</span>
+            files<span class="token operator">=</span><span class="token punctuation">{</span><span class="token string">"audio"</span><span class="token punctuation">:</span> <span class="token punctuation">(</span>AUDIO<span class="token punctuation">.</span>name<span class="token punctuation">,</span> audio<span class="token punctuation">,</span> <span class="token string">"audio/wav"</span><span class="token punctuation">)</span><span class="token punctuation">}</span><span class="token punctuation">,</span>
+            data<span class="token operator">=</span><span class="token punctuation">{</span><span class="token string">"definition"</span><span class="token punctuation">:</span> json<span class="token punctuation">.</span>dumps<span class="token punctuation">(</span>definition<span class="token punctuation">)</span><span class="token punctuation">}</span><span class="token punctuation">,</span>
+            timeout<span class="token operator">=</span><span class="token punctuation">(</span><span class="token number">10</span><span class="token punctuation">,</span> <span class="token number">180</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+            allow_redirects<span class="token operator">=</span><span class="token boolean">False</span><span class="token punctuation">,</span>
+        <span class="token punctuation">)</span>
+    <span class="token keyword">if</span> response<span class="token punctuation">.</span>status_code <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span><span class="token number">300</span><span class="token punctuation">,</span> <span class="token number">400</span><span class="token punctuation">)</span><span class="token punctuation">:</span>
+        <span class="token keyword">raise</span> RuntimeError<span class="token punctuation">(</span><span class="token string">"Speech returned an unexpected redirect; check the resource endpoint."</span><span class="token punctuation">)</span>
+    response<span class="token punctuation">.</span>raise_for_status<span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token keyword">return</span> response<span class="token punctuation">.</span>json<span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+
+
+<span class="token keyword">def</span> <span class="token function">with_options</span><span class="token punctuation">(</span><span class="token operator">**</span>options<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token keyword">return</span> <span class="token punctuation">{</span><span class="token string">"enhancedMode"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span><span class="token operator">**</span>BASE<span class="token punctuation">[</span><span class="token string">"enhancedMode"</span><span class="token punctuation">]</span><span class="token punctuation">,</span> <span class="token string">"modelOptions"</span><span class="token punctuation">:</span> options<span class="token punctuation">}</span><span class="token punctuation">}</span>
+
+
+<span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string">"Speech request helpers ready; no request sent."</span><span class="token punctuation">)</span></code></pre></div><div class="nb-output" data-prompt-number="2"><pre class="language-python">Speech request helpers ready<span class="token punctuation">;</span> no request sent<span class="token punctuation">.</span>
+</pre></div></div><div class="nb-cell nb-markdown-cell"><p>One request returns a transcript with clean text for reading, speaker
+labels from diarization, segment timestamps for each turn, and a
+phrase list with a term from this meeting, "sign-off". The next sections
+reuse <code>meeting_definition</code> and change one option at a time.</p>
+</div><div class="nb-cell nb-code-cell"><div class="nb-input" data-prompt-number="3"><pre class="language-python"><code class="language-python" data-language="python">meeting_definition <span class="token operator">=</span> <span class="token punctuation">{</span>
+    <span class="token operator">**</span>with_options<span class="token punctuation">(</span>transcribeStyle<span class="token operator">=</span><span class="token string">"clean"</span><span class="token punctuation">,</span> timestamps<span class="token operator">=</span><span class="token string">"segment"</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+    <span class="token string">"diarization"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span><span class="token string">"enabled"</span><span class="token punctuation">:</span> <span class="token boolean">True</span><span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token string">"phraseList"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span><span class="token string">"phrases"</span><span class="token punctuation">:</span> <span class="token punctuation">[</span><span class="token string">"sign-off"</span><span class="token punctuation">]</span><span class="token punctuation">}</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+meeting <span class="token operator">=</span> transcribe<span class="token punctuation">(</span>meeting_definition<span class="token punctuation">)</span>
+meeting_text <span class="token operator">=</span> meeting<span class="token punctuation">[</span><span class="token string">"combinedPhrases"</span><span class="token punctuation">]</span><span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">[</span><span class="token string">"text"</span><span class="token punctuation">]</span>
+<span class="token keyword">if</span> <span class="token keyword">not</span> meeting_text<span class="token punctuation">.</span>strip<span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token keyword">raise</span> ValueError<span class="token punctuation">(</span><span class="token string">"Speech returned an empty transcript."</span><span class="token punctuation">)</span>
+<span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string">"Audio seconds:"</span><span class="token punctuation">,</span> <span class="token builtin">round</span><span class="token punctuation">(</span>meeting<span class="token punctuation">[</span><span class="token string">"durationMilliseconds"</span><span class="token punctuation">]</span> <span class="token operator">/</span> <span class="token number">1000</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string">"Detected language:"</span><span class="token punctuation">,</span> meeting<span class="token punctuation">[</span><span class="token string">"phrases"</span><span class="token punctuation">]</span><span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">[</span><span class="token string">"locale"</span><span class="token punctuation">]</span><span class="token punctuation">)</span>
+<span class="token keyword">for</span> phrase <span class="token keyword">in</span> meeting<span class="token punctuation">[</span><span class="token string">"phrases"</span><span class="token punctuation">]</span><span class="token punctuation">:</span>
+    seconds <span class="token operator">=</span> phrase<span class="token punctuation">[</span><span class="token string">"offsetMilliseconds"</span><span class="token punctuation">]</span> <span class="token operator">/</span> <span class="token number">1000</span>
+    <span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string-interpolation"><span class="token string">f"[</span><span class="token interpolation"><span class="token punctuation">{</span>seconds<span class="token punctuation">:</span><span class="token format-spec">05.1f</span><span class="token punctuation">}</span></span><span class="token string">s] Speaker </span><span class="token interpolation"><span class="token punctuation">{</span>phrase<span class="token punctuation">[</span><span class="token string">'speaker'</span><span class="token punctuation">]</span><span class="token punctuation">}</span></span><span class="token string">: </span><span class="token interpolation"><span class="token punctuation">{</span>excerpt<span class="token punctuation">(</span>phrase<span class="token punctuation">[</span><span class="token string">'text'</span><span class="token punctuation">]</span><span class="token punctuation">,</span> <span class="token number">6</span><span class="token punctuation">)</span><span class="token punctuation">}</span></span><span class="token string">"</span></span><span class="token punctuation">)</span></code></pre></div><div class="nb-output" data-prompt-number="3"><pre class="language-python">Audio seconds<span class="token punctuation">:</span> <span class="token number">31</span>
+Detected language<span class="token punctuation">:</span> en
+<span class="token punctuation">[</span><span class="token number">001</span><span class="token punctuation">.</span>5s<span class="token punctuation">]</span> Speaker <span class="token number">0</span><span class="token punctuation">:</span> let's start <span class="token keyword">with</span> the Q3 budget <span class="token punctuation">.</span><span class="token punctuation">.</span><span class="token punctuation">.</span>
+<span class="token punctuation">[</span><span class="token number">010</span><span class="token punctuation">.</span>3s<span class="token punctuation">]</span> Speaker <span class="token number">1</span><span class="token punctuation">:</span> I did<span class="token punctuation">.</span> The travel line item <span class="token punctuation">.</span><span class="token punctuation">.</span><span class="token punctuation">.</span>
+<span class="token punctuation">[</span><span class="token number">017</span><span class="token punctuation">.</span>1s<span class="token punctuation">]</span> Speaker <span class="token number">0</span><span class="token punctuation">:</span> Yeah<span class="token punctuation">,</span> sure<span class="token punctuation">.</span> I think two of <span class="token punctuation">.</span><span class="token punctuation">.</span><span class="token punctuation">.</span>
+<span class="token punctuation">[</span><span class="token number">024</span><span class="token punctuation">.</span>9s<span class="token punctuation">]</span> Speaker <span class="token number">1</span><span class="token punctuation">:</span> Agreed<span class="token punctuation">.</span> Okay<span class="token punctuation">,</span> well<span class="token punctuation">,</span> let's flag it <span class="token punctuation">.</span><span class="token punctuation">.</span><span class="token punctuation">.</span>
+</pre></div></div><div class="nb-cell nb-markdown-cell"><p><strong>Expected output:</strong> 31 audio seconds, detected language en, and turns
+from speakers 0 and 1, each with its start time. Exact wording, segment
+boundaries, and labels can vary between runs. Speaker IDs are labels within
+this response, not names. Check words, speakers, and times against the
+recording.</p>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>401 or 403</td>
+<td>The key doesn't match the endpoint's resource, or key-based access is disabled</td>
+<td>Copy the key and endpoint from the same resource; enable key-based access</td>
+</tr>
+<tr>
+<td>Enhanced mode rejected</td>
+<td>The resource region doesn't support MAI-Transcribe</td>
+<td>Use a supported region from the regions table</td>
+</tr>
+<tr>
+<td>Streaming connection fails</td>
+<td>Wrong endpoint or deployment name</td>
+<td>Check <code>MAI_STREAMING_ENDPOINT</code> and <code>MAI_STREAMING_DEPLOYMENT</code>; reconnect before sending more audio</td>
+</tr>
+<tr>
+<td>Empty transcript or no word timestamps</td>
+<td>The audio has no speech, or the request options changed</td>
+<td>Check the recording and the <code>definition</code> options</td>
+</tr>
+</tbody></table>
+<p>See <a href="https://learn.microsoft.com/azure/ai-services/speech-service/troubleshooting#authentication-failed">Speech authentication troubleshooting</a>.</p>
+<h2>Time every word</h2>
+<p>Switch <code>timestamps</code> to word for word-level playback highlighting. Offsets
+are milliseconds from the start of the audio.</p>
+</div><div class="nb-cell nb-code-cell"><div class="nb-input" data-prompt-number="5"><pre class="language-python"><code class="language-python" data-language="python">words <span class="token operator">=</span> transcribe<span class="token punctuation">(</span><span class="token punctuation">{</span><span class="token operator">**</span>meeting_definition<span class="token punctuation">,</span> <span class="token operator">**</span>with_options<span class="token punctuation">(</span>transcribeStyle<span class="token operator">=</span><span class="token string">"clean"</span><span class="token punctuation">,</span> timestamps<span class="token operator">=</span><span class="token string">"word"</span><span class="token punctuation">)</span><span class="token punctuation">}</span><span class="token punctuation">)</span>
+timed_words <span class="token operator">=</span> <span class="token punctuation">[</span>word <span class="token keyword">for</span> phrase <span class="token keyword">in</span> words<span class="token punctuation">[</span><span class="token string">"phrases"</span><span class="token punctuation">]</span> <span class="token keyword">for</span> word <span class="token keyword">in</span> phrase<span class="token punctuation">.</span>get<span class="token punctuation">(</span><span class="token string">"words"</span><span class="token punctuation">,</span> <span class="token punctuation">[</span><span class="token punctuation">]</span><span class="token punctuation">)</span><span class="token punctuation">]</span>
+<span class="token keyword">if</span> <span class="token keyword">not</span> timed_words<span class="token punctuation">:</span>
+    <span class="token keyword">raise</span> ValueError<span class="token punctuation">(</span><span class="token string">"Speech returned no word timestamps."</span><span class="token punctuation">)</span>
+<span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string">"Words with timestamps:"</span><span class="token punctuation">,</span> <span class="token builtin">len</span><span class="token punctuation">(</span>timed_words<span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token keyword">for</span> word <span class="token keyword">in</span> timed_words<span class="token punctuation">[</span><span class="token punctuation">:</span><span class="token number">3</span><span class="token punctuation">]</span><span class="token punctuation">:</span>
+    <span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string-interpolation"><span class="token string">f"</span><span class="token interpolation"><span class="token punctuation">{</span>word<span class="token punctuation">[</span><span class="token string">'text'</span><span class="token punctuation">]</span><span class="token punctuation">}</span></span><span class="token string">: </span><span class="token interpolation"><span class="token punctuation">{</span>word<span class="token punctuation">[</span><span class="token string">'offsetMilliseconds'</span><span class="token punctuation">]</span><span class="token punctuation">}</span></span><span class="token string"> ms"</span></span><span class="token punctuation">)</span></code></pre></div><div class="nb-output" data-prompt-number="5"><pre class="language-python">Words <span class="token keyword">with</span> timestamps<span class="token punctuation">:</span> <span class="token number">74</span>
+let's<span class="token punctuation">:</span> <span class="token number">1520</span> ms
+start<span class="token punctuation">:</span> <span class="token number">1920</span> ms
+<span class="token keyword">with</span><span class="token punctuation">:</span> <span class="token number">2200</span> ms
+</pre></div></div><div class="nb-cell nb-markdown-cell"><p><strong>Expected output:</strong> 74 words have timestamps; the first three start
+at 1520, 1920, and 2200 ms. Timing is an estimate and can vary between requests.</p>
+<h2>Spell your terms: phrase-list biasing</h2>
+<p>Send the same request without its phrase list and compare the term.</p>
+</div><div class="nb-cell nb-code-cell"><div class="nb-input" data-prompt-number="6"><pre class="language-python"><code class="language-python" data-language="python">baseline <span class="token operator">=</span> transcribe<span class="token punctuation">(</span><span class="token punctuation">{</span>key<span class="token punctuation">:</span> value <span class="token keyword">for</span> key<span class="token punctuation">,</span> value <span class="token keyword">in</span> meeting_definition<span class="token punctuation">.</span>items<span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">if</span> key <span class="token operator">!=</span> <span class="token string">"phraseList"</span><span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token keyword">for</span> label<span class="token punctuation">,</span> text <span class="token keyword">in</span> <span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token string">"Without hint"</span><span class="token punctuation">,</span> baseline<span class="token punctuation">[</span><span class="token string">"combinedPhrases"</span><span class="token punctuation">]</span><span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">[</span><span class="token string">"text"</span><span class="token punctuation">]</span><span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token punctuation">(</span><span class="token string">"With hint"</span><span class="token punctuation">,</span> meeting_text<span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string-interpolation"><span class="token string">f"</span><span class="token interpolation"><span class="token punctuation">{</span>label<span class="token punctuation">}</span></span><span class="token string"> contains 'sign-off':"</span></span><span class="token punctuation">,</span> <span class="token string">"sign-off"</span> <span class="token keyword">in</span> text<span class="token punctuation">.</span>lower<span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span></code></pre></div><div class="nb-output" data-prompt-number="6"><pre class="language-python">Without hint contains <span class="token string">'sign-off'</span><span class="token punctuation">:</span> <span class="token boolean">False</span>
+With hint contains <span class="token string">'sign-off'</span><span class="token punctuation">:</span> <span class="token boolean">True</span>
+</pre></div></div><div class="nb-cell nb-markdown-cell"><p><strong>Expected output:</strong> false without the hint and true with it: the hint
+changes the spelling to "sign-off" in this run. A hint raises a term's
+likelihood; it doesn't force output. Test your own meetings' terms against the
+audio.</p>
+<h2>Watch live captions correct themselves</h2>
+<p>MAI-Transcribe-2-Streaming returns words while someone is still speaking. Its
+Realtime API, in public preview without an SLA, uses an OpenAI Realtime
+API–style WebSocket protocol; see the
+<a href="https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming-realtime">Realtime API guide</a>.
+A session works like this:</p>
+<ol>
+<li>A <code>session.update</code> message names the deployment and the audio format.
+Speaker labels, timestamps, and phrase lists are file options; streaming
+doesn't take them.</li>
+<li><code>input_audio_buffer.append</code> messages send base64 PCM16 mono audio, and
+<code>input_audio_buffer.commit</code> asks for the final transcript.</li>
+<li>An <code>intermediate</code> event carries a provisional guess that can still change;
+replace the previous one. A <code>delta</code> event carries words that won't change;
+append it. A <code>completed</code> event carries the final text.</li>
+</ol>
+<p>This cell defines the session message and a client that streams the meeting
+at its real pace, recording each caption as committed and provisional text.
+It doesn't connect.</p>
+</div><div class="nb-cell nb-code-cell"><div class="nb-input" data-prompt-number="7"><pre class="language-python"><code class="language-python" data-language="python"><span class="token keyword">import</span> asyncio
+<span class="token keyword">import</span> base64
+
+<span class="token keyword">from</span> websockets<span class="token punctuation">.</span>asyncio<span class="token punctuation">.</span>client <span class="token keyword">import</span> connect
+
+STREAM_DEPLOYMENT <span class="token operator">=</span> os<span class="token punctuation">.</span>environ<span class="token punctuation">.</span>get<span class="token punctuation">(</span><span class="token string">"MAI_STREAMING_DEPLOYMENT"</span><span class="token punctuation">,</span> <span class="token string">"MAI-Transcribe-2-Streaming"</span><span class="token punctuation">)</span>
+EVENT <span class="token operator">=</span> <span class="token string">"conversation.item.input_audio_transcription."</span>
+
+
+<span class="token keyword">def</span> <span class="token function">streaming_session</span><span class="token punctuation">(</span>deployment<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token keyword">return</span> <span class="token punctuation">{</span>
+        <span class="token string">"type"</span><span class="token punctuation">:</span> <span class="token string">"session.update"</span><span class="token punctuation">,</span>
+        <span class="token string">"session"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span>
+            <span class="token string">"type"</span><span class="token punctuation">:</span> <span class="token string">"transcription"</span><span class="token punctuation">,</span>
+            <span class="token string">"audio"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span>
+                <span class="token string">"input"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span>
+                    <span class="token string">"format"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span><span class="token string">"type"</span><span class="token punctuation">:</span> <span class="token string">"audio/pcm"</span><span class="token punctuation">,</span> <span class="token string">"rate"</span><span class="token punctuation">:</span> <span class="token number">16_000</span><span class="token punctuation">}</span><span class="token punctuation">,</span>
+                    <span class="token string">"transcription"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span><span class="token string">"model"</span><span class="token punctuation">:</span> deployment<span class="token punctuation">}</span><span class="token punctuation">,</span>
+                    <span class="token string">"turn_detection"</span><span class="token punctuation">:</span> <span class="token boolean">None</span><span class="token punctuation">,</span>
+                <span class="token punctuation">}</span>
+            <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token punctuation">}</span>
+
+
+<span class="token keyword">async</span> <span class="token keyword">def</span> <span class="token function">next_event</span><span class="token punctuation">(</span>websocket<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    event <span class="token operator">=</span> json<span class="token punctuation">.</span>loads<span class="token punctuation">(</span><span class="token keyword">await</span> websocket<span class="token punctuation">.</span>recv<span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+    <span class="token keyword">if</span> event<span class="token punctuation">[</span><span class="token string">"type"</span><span class="token punctuation">]</span> <span class="token keyword">in</span> <span class="token punctuation">(</span><span class="token string">"error"</span><span class="token punctuation">,</span> <span class="token string-interpolation"><span class="token string">f"</span><span class="token interpolation"><span class="token punctuation">{</span>EVENT<span class="token punctuation">}</span></span><span class="token string">failed"</span></span><span class="token punctuation">)</span><span class="token punctuation">:</span>
+        <span class="token keyword">raise</span> RuntimeError<span class="token punctuation">(</span><span class="token string-interpolation"><span class="token string">f"Realtime API error: {event.get('error', {}).get('code', 'unknown')}"</span></span><span class="token punctuation">)</span>
+    <span class="token keyword">return</span> event
+
+
+<span class="token keyword">async</span> <span class="token keyword">def</span> <span class="token function">send_audio</span><span class="token punctuation">(</span>websocket<span class="token punctuation">,</span> chunk_ms<span class="token operator">=</span><span class="token number">100</span><span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token keyword">with</span> wave<span class="token punctuation">.</span><span class="token builtin">open</span><span class="token punctuation">(</span><span class="token builtin">str</span><span class="token punctuation">(</span>AUDIO<span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token string">"rb"</span><span class="token punctuation">)</span> <span class="token keyword">as</span> audio<span class="token punctuation">:</span>
+        frames <span class="token operator">=</span> audio<span class="token punctuation">.</span>getframerate<span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">*</span> chunk_ms <span class="token operator">//</span> <span class="token number">1000</span>
+        <span class="token keyword">while</span> chunk <span class="token operator">:=</span> audio<span class="token punctuation">.</span>readframes<span class="token punctuation">(</span>frames<span class="token punctuation">)</span><span class="token punctuation">:</span>
+            <span class="token keyword">await</span> websocket<span class="token punctuation">.</span>send<span class="token punctuation">(</span>
+                json<span class="token punctuation">.</span>dumps<span class="token punctuation">(</span><span class="token punctuation">{</span><span class="token string">"type"</span><span class="token punctuation">:</span> <span class="token string">"input_audio_buffer.append"</span><span class="token punctuation">,</span> <span class="token string">"audio"</span><span class="token punctuation">:</span> base64<span class="token punctuation">.</span>b64encode<span class="token punctuation">(</span>chunk<span class="token punctuation">)</span><span class="token punctuation">.</span>decode<span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">}</span><span class="token punctuation">)</span>
+            <span class="token punctuation">)</span>
+            <span class="token keyword">await</span> asyncio<span class="token punctuation">.</span>sleep<span class="token punctuation">(</span>chunk_ms <span class="token operator">/</span> <span class="token number">1000</span><span class="token punctuation">)</span>
+    <span class="token keyword">await</span> websocket<span class="token punctuation">.</span>send<span class="token punctuation">(</span>json<span class="token punctuation">.</span>dumps<span class="token punctuation">(</span><span class="token punctuation">{</span><span class="token string">"type"</span><span class="token punctuation">:</span> <span class="token string">"input_audio_buffer.commit"</span><span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+
+
+<span class="token keyword">async</span> <span class="token keyword">def</span> <span class="token function">stream_meeting</span><span class="token punctuation">(</span>deployment<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    root <span class="token operator">=</span> resource_root<span class="token punctuation">(</span><span class="token string">"MAI_STREAMING_ENDPOINT"</span><span class="token punctuation">)</span> <span class="token keyword">if</span> <span class="token string">"MAI_STREAMING_ENDPOINT"</span> <span class="token keyword">in</span> os<span class="token punctuation">.</span>environ <span class="token keyword">else</span> ENDPOINT
+    resource <span class="token operator">=</span> urlsplit<span class="token punctuation">(</span>root<span class="token punctuation">)</span><span class="token punctuation">.</span>hostname<span class="token punctuation">.</span>split<span class="token punctuation">(</span><span class="token string">"."</span><span class="token punctuation">)</span><span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">]</span>
+    url <span class="token operator">=</span> <span class="token string-interpolation"><span class="token string">f"wss://</span><span class="token interpolation"><span class="token punctuation">{</span>resource<span class="token punctuation">}</span></span><span class="token string">.services.ai.azure.com/mai/v1/realtime?intent=transcription"</span></span>
+    key <span class="token operator">=</span> os<span class="token punctuation">.</span>environ<span class="token punctuation">.</span>get<span class="token punctuation">(</span><span class="token string">"MAI_STREAMING_API_KEY"</span><span class="token punctuation">,</span> <span class="token string">""</span><span class="token punctuation">)</span><span class="token punctuation">.</span>strip<span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">or</span> API_KEY
+    committed<span class="token punctuation">,</span> captions <span class="token operator">=</span> <span class="token string">""</span><span class="token punctuation">,</span> <span class="token punctuation">[</span><span class="token punctuation">]</span>
+    <span class="token keyword">async</span> <span class="token keyword">with</span> asyncio<span class="token punctuation">.</span>timeout<span class="token punctuation">(</span><span class="token number">120</span><span class="token punctuation">)</span><span class="token punctuation">,</span> connect<span class="token punctuation">(</span>url<span class="token punctuation">,</span> additional_headers<span class="token operator">=</span><span class="token punctuation">{</span><span class="token string">"api-key"</span><span class="token punctuation">:</span> key<span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token keyword">as</span> websocket<span class="token punctuation">:</span>
+        <span class="token keyword">for</span> expected <span class="token keyword">in</span> <span class="token punctuation">(</span><span class="token string">"session.created"</span><span class="token punctuation">,</span> <span class="token string">"session.updated"</span><span class="token punctuation">)</span><span class="token punctuation">:</span>
+            <span class="token keyword">if</span> expected <span class="token operator">==</span> <span class="token string">"session.updated"</span><span class="token punctuation">:</span>
+                <span class="token keyword">await</span> websocket<span class="token punctuation">.</span>send<span class="token punctuation">(</span>json<span class="token punctuation">.</span>dumps<span class="token punctuation">(</span>streaming_session<span class="token punctuation">(</span>deployment<span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+            <span class="token keyword">if</span> <span class="token punctuation">(</span>event <span class="token operator">:=</span> <span class="token keyword">await</span> next_event<span class="token punctuation">(</span>websocket<span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">[</span><span class="token string">"type"</span><span class="token punctuation">]</span> <span class="token operator">!=</span> expected<span class="token punctuation">:</span>
+                <span class="token keyword">raise</span> RuntimeError<span class="token punctuation">(</span><span class="token string-interpolation"><span class="token string">f"Expected </span><span class="token interpolation"><span class="token punctuation">{</span>expected<span class="token punctuation">}</span></span><span class="token string">, received </span><span class="token interpolation"><span class="token punctuation">{</span>event<span class="token punctuation">[</span><span class="token string">'type'</span><span class="token punctuation">]</span><span class="token punctuation">}</span></span><span class="token string">."</span></span><span class="token punctuation">)</span>
+        sender <span class="token operator">=</span> asyncio<span class="token punctuation">.</span>create_task<span class="token punctuation">(</span>send_audio<span class="token punctuation">(</span>websocket<span class="token punctuation">)</span><span class="token punctuation">)</span>
+        <span class="token keyword">try</span><span class="token punctuation">:</span>
+            <span class="token keyword">while</span> <span class="token boolean">True</span><span class="token punctuation">:</span>
+                event <span class="token operator">=</span> <span class="token keyword">await</span> next_event<span class="token punctuation">(</span>websocket<span class="token punctuation">)</span>
+                kind <span class="token operator">=</span> event<span class="token punctuation">[</span><span class="token string">"type"</span><span class="token punctuation">]</span><span class="token punctuation">.</span>removeprefix<span class="token punctuation">(</span>EVENT<span class="token punctuation">)</span>
+                <span class="token keyword">if</span> kind <span class="token operator">==</span> <span class="token string">"delta"</span><span class="token punctuation">:</span>
+                    committed <span class="token operator">+=</span> event<span class="token punctuation">[</span><span class="token string">"delta"</span><span class="token punctuation">]</span>
+                <span class="token keyword">elif</span> kind <span class="token operator">==</span> <span class="token string">"intermediate"</span><span class="token punctuation">:</span>
+                    caption <span class="token operator">=</span> <span class="token punctuation">(</span>committed<span class="token punctuation">,</span> event<span class="token punctuation">.</span>get<span class="token punctuation">(</span><span class="token string">"intermediate"</span><span class="token punctuation">)</span> <span class="token keyword">or</span> <span class="token string">""</span><span class="token punctuation">)</span>
+                    <span class="token keyword">if</span> caption<span class="token punctuation">[</span><span class="token number">1</span><span class="token punctuation">]</span> <span class="token keyword">and</span> caption <span class="token operator">!=</span> <span class="token punctuation">(</span>captions<span class="token punctuation">[</span><span class="token operator">-</span><span class="token number">1</span><span class="token punctuation">]</span> <span class="token keyword">if</span> captions <span class="token keyword">else</span> <span class="token boolean">None</span><span class="token punctuation">)</span><span class="token punctuation">:</span>
+                        captions<span class="token punctuation">.</span>append<span class="token punctuation">(</span>caption<span class="token punctuation">)</span>
+                <span class="token keyword">elif</span> kind <span class="token operator">==</span> <span class="token string">"completed"</span><span class="token punctuation">:</span>
+                    <span class="token keyword">await</span> sender
+                    <span class="token keyword">return</span> captions<span class="token punctuation">,</span> event<span class="token punctuation">[</span><span class="token string">"transcript"</span><span class="token punctuation">]</span>
+        <span class="token keyword">finally</span><span class="token punctuation">:</span>
+            sender<span class="token punctuation">.</span>cancel<span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+
+<span class="token keyword">print</span><span class="token punctuation">(</span>json<span class="token punctuation">.</span>dumps<span class="token punctuation">(</span>streaming_session<span class="token punctuation">(</span>STREAM_DEPLOYMENT<span class="token punctuation">)</span><span class="token punctuation">,</span> indent<span class="token operator">=</span><span class="token number">2</span><span class="token punctuation">)</span><span class="token punctuation">)</span></code></pre></div><div class="nb-output" data-prompt-number="7"><pre class="language-python"><span class="token punctuation">{</span>
+  <span class="token string">"type"</span><span class="token punctuation">:</span> <span class="token string">"session.update"</span><span class="token punctuation">,</span>
+  <span class="token string">"session"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span>
+    <span class="token string">"type"</span><span class="token punctuation">:</span> <span class="token string">"transcription"</span><span class="token punctuation">,</span>
+    <span class="token string">"audio"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span>
+      <span class="token string">"input"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span>
+        <span class="token string">"format"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span>
+          <span class="token string">"type"</span><span class="token punctuation">:</span> <span class="token string">"audio/pcm"</span><span class="token punctuation">,</span>
+          <span class="token string">"rate"</span><span class="token punctuation">:</span> <span class="token number">16000</span>
+        <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token string">"transcription"</span><span class="token punctuation">:</span> <span class="token punctuation">{</span>
+          <span class="token string">"model"</span><span class="token punctuation">:</span> <span class="token string">"MAI-Transcribe-2-Streaming"</span>
+        <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token string">"turn_detection"</span><span class="token punctuation">:</span> null
+      <span class="token punctuation">}</span>
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</pre></div></div><div class="nb-cell nb-markdown-cell"><p><strong>Expected output:</strong> the <code>session.update</code> message with your deployment name
+and a 16,000-Hz <code>audio/pcm</code> format, matching the converted recording.</p>
+<p>Stream the meeting. Each line shows one caption update: text before the
+vertical bar is committed, and text after it is still provisional. The loop
+prints updates until the first sentence commits, then the final transcript.
+Streaming takes about as long as the recording.</p>
+</div><div class="nb-cell nb-code-cell"><div class="nb-input"><pre class="language-python"><code class="language-python" data-language="python">captions<span class="token punctuation">,</span> final <span class="token operator">=</span> <span class="token keyword">await</span> stream_meeting<span class="token punctuation">(</span>STREAM_DEPLOYMENT<span class="token punctuation">)</span>
+first_sentence <span class="token operator">=</span> <span class="token builtin">next</span><span class="token punctuation">(</span><span class="token punctuation">(</span>i <span class="token keyword">for</span> i<span class="token punctuation">,</span> <span class="token punctuation">(</span>done<span class="token punctuation">,</span> _<span class="token punctuation">)</span> <span class="token keyword">in</span> <span class="token builtin">enumerate</span><span class="token punctuation">(</span>captions<span class="token punctuation">)</span> <span class="token keyword">if</span> <span class="token string">"."</span> <span class="token keyword">in</span> done<span class="token punctuation">)</span><span class="token punctuation">,</span> <span class="token builtin">len</span><span class="token punctuation">(</span>captions<span class="token punctuation">)</span> <span class="token operator">-</span> <span class="token number">1</span><span class="token punctuation">)</span>
+<span class="token keyword">for</span> done<span class="token punctuation">,</span> pending <span class="token keyword">in</span> captions<span class="token punctuation">[</span><span class="token punctuation">:</span> first_sentence <span class="token operator">+</span> <span class="token number">1</span><span class="token punctuation">]</span><span class="token punctuation">:</span>
+    <span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string-interpolation"><span class="token string">f"</span><span class="token interpolation"><span class="token punctuation">{</span>done<span class="token punctuation">}</span></span><span class="token string">|</span><span class="token interpolation"><span class="token punctuation">{</span>pending<span class="token punctuation">}</span></span><span class="token string">"</span></span><span class="token punctuation">)</span>
+<span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string">"\nFinal:"</span><span class="token punctuation">,</span> excerpt<span class="token punctuation">(</span>final<span class="token punctuation">,</span> <span class="token number">12</span><span class="token punctuation">)</span><span class="token punctuation">)</span></code></pre></div><div class="nb-output"><pre class="language-python"><span class="token operator">|</span>Let's
+<span class="token operator">|</span>Let's start<span class="token punctuation">.</span>
+<span class="token operator">|</span>Let's start <span class="token keyword">with</span>
+<span class="token operator">|</span>Let's start <span class="token keyword">with</span> the
+<span class="token operator">|</span>Let's start <span class="token keyword">with</span> the Q2<span class="token punctuation">.</span>
+<span class="token operator">|</span>Let's start <span class="token keyword">with</span> the Q3 button<span class="token punctuation">.</span>
+<span class="token operator">|</span>Let's start <span class="token keyword">with</span> the Q3 budget<span class="token punctuation">.</span>
+<span class="token operator">|</span>Let's start <span class="token keyword">with</span> the Q3 budget review<span class="token punctuation">.</span>
+Let's<span class="token operator">|</span> start <span class="token keyword">with</span> the Q3 budget review<span class="token punctuation">.</span>
+Let's start <span class="token keyword">with</span><span class="token operator">|</span> the Q3 budget review<span class="token punctuation">.</span>
+Let's start <span class="token keyword">with</span> the<span class="token operator">|</span> Q3 budget review<span class="token punctuation">.</span>
+Let's start <span class="token keyword">with</span> the Q3 budget<span class="token operator">|</span> review<span class="token punctuation">.</span>
+Let's start <span class="token keyword">with</span> the Q3 budget review<span class="token operator">|</span><span class="token punctuation">.</span> I sent
+Let's start <span class="token keyword">with</span> the Q3 budget review<span class="token operator">|</span><span class="token punctuation">.</span> I sent the
+Let's start <span class="token keyword">with</span> the Q3 budget review<span class="token punctuation">.</span><span class="token operator">|</span> I sent the update
+
+Final<span class="token punctuation">:</span> Let's start <span class="token keyword">with</span> the Q3 budget review<span class="token punctuation">.</span> I sent the updated spreadsheet <span class="token punctuation">.</span><span class="token punctuation">.</span><span class="token punctuation">.</span>
+</pre></div></div><div class="nb-cell nb-markdown-cell"><p><strong>Expected output:</strong> provisional text grows and corrects itself before it
+commits. In this run, "Q2." becomes "Q3 button.", then "Q3 budget.",
+and only "Q3 budget review." moves to the committed side. Exact updates
+vary between runs; the final transcript has no speaker labels or timestamps. In
+<code>data/mai-transcribe-2/app.py</code>, <code>MaiRealtimeStreamHandler</code> applies the same
+event rules to microphone audio.</p>
+<h2>What the sample shows</h2>
+<p>The saved results connect the objectives to three reusable patterns:</p>
+<ul>
+<li><strong>Speaker labels and timestamps:</strong> use them when you review a completed
+recording. A file request separated two speakers and timed their turns
+and words.</li>
+<li><strong>Phrase lists:</strong> use them when names or product terms are misheard. The
+comparison showed "sign-off" with a hint and not without it; hints
+increase likelihood but don't guarantee a word.</li>
+<li><strong>Provisional and committed captions:</strong> use them when people need words
+while someone speaks. Streaming revised "Q2" to "Q3 budget" before
+committing the text; provisional captions can change, while committed
+text is retained.</li>
+</ul>
+<p>The examples use two Azure Speech
+interfaces: <code>transcribe</code> posts a definition to
+the fast transcription API, and <code>stream_meeting</code> speaks the Realtime API's
+<code>session.update</code>, <code>append</code>, and <code>commit</code> protocol.</p>
+<p>To reuse the sample, copy these pieces from <code>data/mai-transcribe-2/</code>:</p>
+<ul>
+<li><code>app.py</code>: <code>file_definition</code> builds file requests from app options, and
+<code>MaiRealtimeStreamHandler</code> streams microphone audio.</li>
+<li><code>recipe_helpers.py</code>: <code>prepare_recording</code> converts audio to mono 16-kHz
+PCM WAV.</li>
+<li>This notebook's <code>transcribe</code> and <code>stream_meeting</code> cells: minimal request
+and streaming clients.</li>
+</ul>
+<h2>Tune it for your recordings</h2>
+<p>For a recorded file, open <strong>Options</strong> in the app and try these controls:</p>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>When to change it</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Key phrases</strong></td>
+<td>Add names, products, and acronyms relevant to the recording.</td>
+</tr>
+<tr>
+<td><strong>Style</strong></td>
+<td>Choose <strong>Verbatim</strong> when fillers and false starts matter; the app defaults to <strong>Clean</strong>.</td>
+</tr>
+<tr>
+<td><strong>Speaker labels</strong></td>
+<td>Turn them on to distinguish speakers in a conversation.</td>
+</tr>
+<tr>
+<td><strong>Timestamps</strong></td>
+<td>Choose <strong>Word</strong> to see a time for each word, or <strong>Segment</strong> for each segment.</td>
+</tr>
+<tr>
+<td><strong>Language</strong></td>
+<td>Leave auto-detect on unless a known single-language recording is misdetected.</td>
+</tr>
+</tbody></table>
+<p>Compare the result with your recording. Speaker labels and offsets show what
+the service returned; they don't establish accuracy. For code experiments,
+change <code>meeting_definition</code> or point <code>prepare_recording</code> at another file.
+In <code>app.py</code>, <code>file_definition</code> maps the app controls to request options.
+See the <a href="https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe">MAI parameter reference</a>
+for supported options and limits.</p>
+<p>When you're finished, run the final cell. <code>close_recipe()</code> closes the app
+and removes the converted WAV, even if you skipped the app
+step. A forced kernel stop can leave temporary files behind.</p>
+</div><div class="nb-cell nb-code-cell"><div class="nb-input"><pre class="language-python"><code class="language-python" data-language="python"><span class="token keyword">def</span> <span class="token function">close_recipe</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">:</span>
+    <span class="token keyword">try</span><span class="token punctuation">:</span>
+        <span class="token keyword">if</span> <span class="token string">"demo"</span> <span class="token keyword">in</span> <span class="token builtin">globals</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">:</span>
+            demo<span class="token punctuation">.</span>close<span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token keyword">finally</span><span class="token punctuation">:</span>
+        <span class="token keyword">if</span> <span class="token string">"session_files"</span> <span class="token keyword">in</span> <span class="token builtin">globals</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">:</span>
+            session_files<span class="token punctuation">.</span>cleanup<span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+
+close_recipe<span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string">"App and temporary recording closed."</span><span class="token punctuation">)</span></code></pre></div><div class="nb-output"><pre class="language-python">App <span class="token keyword">and</span> temporary recording closed<span class="token punctuation">.</span>
+</pre></div></div></div></div></div></section><!-- Tags --><section class="mt-12 pt-8 border-t border-subtle"><h2 class="text-sm font-medium text-muted uppercase tracking-wide mb-3">Tags</h2><div class="flex flex-wrap gap-2"><span class="px-3 py-1 text-sm rounded-full border font-medium tag-color-2">models</span><span class="px-3 py-1 text-sm rounded-full border font-medium tag-color-6">audio</span><span class="px-3 py-1 text-sm rounded-full border font-medium tag-color-2">speech</span><span class="px-3 py-1 text-sm rounded-full border font-medium tag-color-2">transcription</span><span class="px-3 py-1 text-sm rounded-full border font-medium tag-color-5">mai</span></div></section></article><aside class="toc-container hidden lg:block" data-astro-cid-p33bl5ka><nav class="toc sticky top-24 max-h-[calc(100vh-8rem)] overflow-y-auto" aria-label="Table of contents" data-astro-cid-p33bl5ka><h2 class="toc-title" data-astro-cid-p33bl5ka>On this page</h2><ul class="toc-list" role="list" data-astro-cid-p33bl5ka><!-- Populated by JavaScript --></ul></nav></aside><script type="module">function e(){let e=document.querySelector(`.toc-list`),t=document.querySelector(`.notebook-content`);if(!e||!t)return;let n=t.querySelectorAll(`h1, h2, h3`);if(n.length===0){let e=document.querySelector(`.toc-container`);e&&(e.style.display=`none`);return}let r=new Set;n.forEach((e,t)=>{if(!e.id){let n=e.textContent?.toLowerCase().replace(/[^a-z0-9]+/g,`-`).replace(/^-|-$/g,``)||`heading-${t}`,i=n,a=1;for(;r.has(i);)i=`${n}-${a++}`;e.id=i}r.add(e.id)});let i=document.createDocumentFragment();n.forEach(e=>{let t=document.createElement(`li`),n=document.createElement(`a`);n.href=`#${e.id}`,n.textContent=e.textContent,e.tagName.toLowerCase()===`h3`&&n.classList.add(`toc-h3`),t.appendChild(n),i.appendChild(t)}),e.appendChild(i);let a=e.querySelectorAll(`a`),o={root:null,rootMargin:`-80px 0px -80% 0px`,threshold:0},s=null,c=new IntersectionObserver(t=>{t.forEach(t=>{if(t.isIntersecting){let n=t.target.id,r=e.querySelector(`a[href="#${n}"]`);r&&r!==s&&(s?.classList.remove(`active`),r.classList.add(`active`),s=r)}})},o);n.forEach(e=>c.observe(e)),a.length>0&&(a[0].classList.add(`active`),s=a[0]),document.addEventListener(`astro:before-swap`,()=>{c.disconnect()},{once:!0})}e(),document.addEventListener(`astro:after-swap`,e);</script></div></main><footer data-pagefind-ignore class="border-t border-subtle mt-16"><div class="max-w-6xl mx-auto px-4 py-8 text-center text-muted text-sm space-y-3"><p>Built with Astro • MIT License</p><nav class="flex flex-wrap justify-center gap-x-4 gap-y-2" aria-label="Footer"><a class="hover:text-primary transition-colors" href="https://github.com/microsoft-foundry/forgebook">GitHub</a><a class="hover:text-primary transition-colors" href="https://github.com/microsoft-foundry/forgebook/blob/main/LICENSE">License</a><a class="hover:text-primary transition-colors" href="https://github.com/microsoft-foundry/forgebook/blob/main/CODE_OF_CONDUCT.md">Code of Conduct</a><a class="hover:text-primary transition-colors" href="https://github.com/microsoft-foundry/forgebook/blob/main/SECURITY.md">Security</a><a class="hover:text-primary transition-colors" href="https://github.com/microsoft-foundry/forgebook/blob/main/SUPPORT.md">Support</a><a class="hover:text-primary transition-colors" href="https://privacy.microsoft.com/privacystatement">Privacy</a><a class="hover:text-primary transition-colors" href="https://www.microsoft.com/legal/terms-of-use">Terms of Use</a><a class="hover:text-primary transition-colors" href="https://www.microsoft.com/legal/intellectualproperty/trademarks">Trademarks</a></nav></div></footer><div id="search-modal" class="search-overlay" style="display:none" role="dialog" aria-modal="true" aria-label="Search notebooks"><div class="search-panel"><div class="search-input-wrapper"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"></path></svg><input id="search-input" class="search-input" type="text" aria-label="Search notebooks" aria-controls="search-results" placeholder="Search notebooks..." autocomplete="off" autocorrect="off" spellcheck="false"></div><div id="search-results" class="search-results" aria-live="polite"><div class="search-empty">Type to search notebooks</div></div><div class="search-footer search-footer-hints"><span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span><span><kbd>Esc</kbd> Close</span></div></div></div><script>(function(){const base = "/forgebook/preview/pr-129/";
+
+(function() {
+  var modal = document.getElementById('search-modal');
+  var input = document.getElementById('search-input');
+  var resultsContainer = document.getElementById('search-results');
+  var pagefindInstance = null;
+  var activeIndex = -1;
+  var debounceTimer = null;
+  var lastSearch = null;
+  var searchResultClicked = false;
+
+  function trackSearchModal(action, source) {
+    if (window.__telemetry) {
+      window.__telemetry.trackEvent(action, { source: source || 'unknown' });
+    }
+  }
+
+  function openSearch(source) {
+    modal.style.display = 'flex';
+    input.value = '';
+    resultsContainer.innerHTML = '<div class="search-empty">Type to search notebooks</div>';
+    activeIndex = -1;
+    requestAnimationFrame(function() { input.focus(); });
+    document.body.style.overflow = 'hidden';
+    trackSearchModal('SearchOpen', source);
+  }
+
+  function closeSearch(source) {
+    if (modal.style.display === 'none') return;
+    if (lastSearch && !searchResultClicked && window.__telemetry) {
+      window.__telemetry.trackEvent('SearchAbandon', {
+        source: source || 'unknown',
+        query: lastSearch.query,
+        queryLength: lastSearch.queryLength,
+        resultCount: lastSearch.resultCount,
+        hasResults: lastSearch.hasResults,
+      });
+    }
+    modal.style.display = 'none';
+    document.body.style.overflow = '';
+    trackSearchModal('SearchClose', source);
+    lastSearch = null;
+    searchResultClicked = false;
+  }
+
+  async function loadPagefind() {
+    if (pagefindInstance) return pagefindInstance;
+    try {
+      pagefindInstance = await import(base + 'pagefind/pagefind.js');
+      await pagefindInstance.init();
+      return pagefindInstance;
+    } catch (e) {
+      console.warn('Pagefind not available:', e);
+      return null;
+    }
+  }
+
+  async function doSearch(query) {
+    if (!query || query.length < 2) {
+      resultsContainer.innerHTML = '<div class="search-empty">Type to search notebooks</div>';
+      activeIndex = -1;
+      return;
+    }
+
+    var pf = await loadPagefind();
+    if (!pf) {
+      resultsContainer.innerHTML = '<div class="search-empty">Search is not available</div>';
+      return;
+    }
+
+    var search = await pf.search(query);
+    lastSearch = {
+      query: query,
+      queryLength: query.length,
+      resultCount: search.results.length,
+      hasResults: search.results.length > 0,
+    };
+    searchResultClicked = false;
+
+    // Track search behavior. The raw query is an intentional recipe-demand
+    // signal used to identify net-new cookbook topics; see docs/analytics.md.
+    if (window.__telemetry) {
+      window.__telemetry.trackEvent('Search', {
+        query: query,
+        queryLength: query.length,
+        resultCount: search.results.length,
+        hasResults: search.results.length > 0,
+      });
+    }
+
+    if (search.results.length === 0) {
+      resultsContainer.innerHTML = '<div class="search-empty">No results for &ldquo;' + query.replace(/</g, '&lt;') + '&rdquo;</div>';
+      activeIndex = -1;
+      return;
+    }
+
+    // Load first 8 results
+    var sliced = search.results.slice(0, 8);
+    var items = await Promise.all(sliced.map(function(r) { return r.data(); }));
+
+    var html = '';
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var title = (item.meta && item.meta.title) || 'Untitled';
+      var excerpt = item.excerpt || '';
+      var resultUrl = new URL(item.url, window.location.origin);
+      var siteBasePath = new URL(base, window.location.origin).pathname;
+      if (
+        resultUrl.origin === window.location.origin &&
+        !resultUrl.pathname.startsWith(siteBasePath)
+      ) {
+        resultUrl.pathname = siteBasePath + resultUrl.pathname.replace(/^\/+/, '');
+      }
+      html += '<a class="search-result-item" href="' + resultUrl.pathname + resultUrl.search + resultUrl.hash + '" data-index="' + i + '">';
+      html += '<div class="search-result-title">' + escapeHtml(title) + '</div>';
+      html += '<div class="search-result-excerpt">' + excerpt + '</div>';
+      html += '</a>';
+    }
+    resultsContainer.innerHTML = html;
+    activeIndex = -1;
+  }
+
+  function escapeHtml(str) {
+    var div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  function updateActive() {
+    var items = resultsContainer.querySelectorAll('.search-result-item');
+    for (var i = 0; i < items.length; i++) {
+      if (i === activeIndex) {
+        items[i].setAttribute('data-active', '');
+        items[i].scrollIntoView({ block: 'nearest' });
+      } else {
+        items[i].removeAttribute('data-active');
+      }
+    }
+  }
+
+  // Global keyboard shortcut: Cmd+K / Ctrl+K
+  document.addEventListener('keydown', function(e) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (modal.style.display === 'none') {
+        openSearch('keyboard-shortcut');
+      } else {
+        closeSearch('keyboard-shortcut');
+      }
+    }
+    if (e.key === 'Escape' && modal.style.display !== 'none') {
+      e.preventDefault();
+      closeSearch('escape');
+    }
+  });
+
+  // Search button trigger
+  var btn = document.getElementById('search-button');
+  if (btn) btn.addEventListener('click', function() { openSearch('button'); });
+
+  // Track search result link clicks (mouse)
+  resultsContainer.addEventListener('click', function(e) {
+    var link = e.target.closest && e.target.closest('.search-result-item');
+    if (link && window.__telemetry) {
+      searchResultClicked = true;
+      window.__telemetry.trackEvent('SearchResultClick', {
+        query: input.value,
+        queryLength: input.value.length,
+        resultIndex: parseInt(link.getAttribute('data-index') || '0', 10),
+        resultUrl: link.getAttribute('href'),
+      });
+    }
+  });
+
+  // Close on backdrop click
+  modal.addEventListener('click', function(e) {
+    if (e.target === modal) closeSearch('backdrop');
+  });
+
+  // Input handling with debounce
+  input.addEventListener('input', function() {
+    clearTimeout(debounceTimer);
+    var q = input.value;
+    debounceTimer = setTimeout(function() { doSearch(q); }, 200);
+  });
+
+  // Keyboard navigation within modal
+  input.addEventListener('keydown', function(e) {
+    var items = resultsContainer.querySelectorAll('.search-result-item');
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (items.length > 0) {
+        activeIndex = Math.min(activeIndex + 1, items.length - 1);
+        updateActive();
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (items.length > 0) {
+        activeIndex = Math.max(activeIndex - 1, 0);
+        updateActive();
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (activeIndex >= 0 && items[activeIndex]) {
+        var resultUrl = items[activeIndex].getAttribute('href');
+        // Track which search result was clicked and its position
+        if (window.__telemetry) {
+          searchResultClicked = true;
+          window.__telemetry.trackEvent('SearchResultClick', {
+            query: input.value,
+            queryLength: input.value.length,
+            resultIndex: activeIndex,
+            resultUrl: resultUrl,
+          });
+        }
+        window.location.href = resultUrl;
+      }
+    }
+  });
+})();
+})();</script><script type="module" src="/forgebook/preview/pr-129/_astro/BaseLayout.astro_astro_type_script_index_0_lang.D2vF2MQK.js"></script><!-- Application Insights telemetry --><script type="module" src="/forgebook/preview/pr-129/_astro/BaseLayout.astro_astro_type_script_index_1_lang.Bk8HD9td.js"></script><!-- Twemoji for consistent emoji rendering across platforms --><script src="https://cdn.jsdelivr.net/npm/@twemoji/api@latest/dist/twemoji.min.js" crossorigin="anonymous"></script><script>
+      // Parse emojis after page load
+      document.addEventListener('DOMContentLoaded', function() {
+        if (typeof twemoji !== 'undefined') {
+          twemoji.parse(document.body, {
+            folder: 'svg',
+            ext: '.svg',
+            base: 'https://cdn.jsdelivr.net/gh/twitter/twemoji@latest/assets/'
+          });
+        }
+      });
+    </script><!-- WebMCP: expose Forgebook tools to browser agents (W3C spec) --><script>
+      (function () {
+        var basePath = document.querySelector('meta[name="base-url"]')?.content || '/forgebook';
+
+        // --- Shared tool definitions ---
+        // Registered through the W3C document.modelContext API. The execute
+        // callback receives structured input and reuses client-side page state.
+
+        var tools = [
+          {
+            name: 'list_recipes',
+            title: 'List Forgebook Recipes',
+            description: 'List Microsoft Foundry Forgebook recipes with title, description, tags, and URL. Works best from the homepage.',
+            inputSchema: { type: "object", properties: {} },
+            annotations: { readOnlyHint: true },
+            execute: function () {
+              var cards = document.querySelectorAll('[data-notebook-slug]');
+              if (cards.length === 0) {
+                return "Recipe discovery is available from the Forgebook homepage. Navigate there to list recipes.";
+              }
+              var recipes = [];
+              cards.forEach(function (card) {
+                recipes.push({
+                  slug: card.getAttribute('data-notebook-slug'),
+                  title: card.getAttribute('data-notebook-title') || card.querySelector('h3, h2')?.textContent?.trim(),
+                  description: card.getAttribute('data-notebook-description') || '',
+                  tags: (card.getAttribute('data-notebook-tags') || '').split(',').filter(Boolean),
+                  url: window.location.origin + basePath + '/notebook/' + card.getAttribute('data-notebook-slug') + '/'
+                });
+              });
+              return JSON.stringify(recipes, null, 2);
+            }
+          },
+          {
+            name: 'search_recipes',
+            title: 'Search Forgebook Recipes',
+            description: 'Search Microsoft Foundry Forgebook recipes by keyword (matches title, description, tags). Works best from the homepage.',
+            inputSchema: {
+              type: "object",
+              properties: {
+                query: { type: "string", description: "Search keyword" }
+              },
+              required: ["query"]
+            },
+            annotations: { readOnlyHint: true },
+            execute: function (input) {
+              var q = (input.query || '').toLowerCase();
+              var cards = document.querySelectorAll('[data-notebook-slug]');
+              if (cards.length === 0) {
+                return "Recipe search is available from the Forgebook homepage. Navigate there to search recipes.";
+              }
+              var results = [];
+              cards.forEach(function (card) {
+                var title = (card.getAttribute('data-notebook-title') || card.querySelector('h3, h2')?.textContent || '').toLowerCase();
+                var desc = (card.getAttribute('data-notebook-description') || '').toLowerCase();
+                var tags = (card.getAttribute('data-notebook-tags') || '').toLowerCase();
+                if (title.includes(q) || desc.includes(q) || tags.includes(q)) {
+                  results.push({
+                    slug: card.getAttribute('data-notebook-slug'),
+                    title: card.getAttribute('data-notebook-title') || card.querySelector('h3, h2')?.textContent?.trim(),
+                    description: card.getAttribute('data-notebook-description') || '',
+                    tags: (card.getAttribute('data-notebook-tags') || '').split(',').filter(Boolean),
+                    url: window.location.origin + basePath + '/notebook/' + card.getAttribute('data-notebook-slug') + '/'
+                  });
+                }
+              });
+              return results.length > 0 ? JSON.stringify(results, null, 2) : 'No recipes matched "' + input.query + '".';
+            }
+          },
+          {
+            name: 'get_page_content',
+            title: 'Read Current Page',
+            description: 'Get the text content of the current Forgebook page (useful for reading a recipe).',
+            inputSchema: { type: "object", properties: {} },
+            annotations: { readOnlyHint: true },
+            execute: function () {
+              var article = document.querySelector('article') || document.querySelector('[data-pagefind-body]');
+              if (!article) return "No article content found on this page.";
+              var text = article.innerText || article.textContent || '';
+              if (text.length > 12000) {
+                text = text.substring(0, 12000) + '\n\n[... truncated — page has ' + text.length + ' characters total]';
+              }
+              return text;
+            }
+          },
+          {
+            name: 'navigate_to_recipe',
+            title: 'Go to Recipe',
+            description: 'Navigate the browser to a specific Forgebook recipe by slug.',
+            inputSchema: {
+              type: "object",
+              properties: {
+                slug: { type: "string", description: "The recipe slug, e.g. foundry-agent-part-1" }
+              },
+              required: ["slug"]
+            },
+            annotations: { readOnlyHint: false },
+            execute: function (input) {
+              var url = window.location.origin + basePath + '/notebook/' + input.slug + '/';
+              window.location.href = url;
+              return 'Navigating to ' + url;
+            }
+          },
+          {
+            name: 'get_current_page_info',
+            title: 'Current Page Info',
+            description: 'Get metadata about the current Forgebook page (URL, title, description, whether it is a recipe).',
+            inputSchema: { type: "object", properties: {} },
+            annotations: { readOnlyHint: true },
+            execute: function () {
+              return JSON.stringify({
+                url: window.location.href,
+                title: document.title,
+                description: document.querySelector('meta[name="description"]')?.content || '',
+                isRecipePage: !!document.querySelector('article .notebook-content'),
+                recipeTitle: document.querySelector('article h1, [data-pagefind-meta="title"]')?.textContent?.trim() || null
+              }, null, 2);
+            }
+          }
+        ];
+
+        function registerNativeTools(modelContext) {
+          var registrations = Promise.allSettled(tools.map(async function (t) {
+            return modelContext.registerTool({
+                name: t.name,
+                title: t.title,
+                description: t.description,
+                inputSchema: t.inputSchema,
+                annotations: t.annotations,
+                execute: function (input) {
+                  return Promise.resolve(t.execute(input || {}));
+                }
+              });
+          }));
+
+          if (typeof modelContext.waitForToolsUntil === 'function') {
+            try {
+              modelContext.waitForToolsUntil(registrations);
+            } catch (e) {
+              console.warn('[WebMCP/document.modelContext] Failed to signal tool readiness:', e);
+            }
+          }
+
+          registrations.then(function (results) {
+            results.forEach(function (result, index) {
+              if (result.status === 'rejected') {
+                console.warn('[WebMCP/document.modelContext] Failed to register tool "' + tools[index].name + '":', result.reason);
+              }
+            });
+          });
+        }
+
+        // ---------------------------------------------------------------
+        // W3C WebMCP (document.modelContext) — native browser agent API
+        // Spec: https://webmachinelearning.github.io/webmcp/
+        // ---------------------------------------------------------------
+        if (typeof document !== 'undefined' && document.modelContext && typeof document.modelContext.registerTool === 'function') {
+          registerNativeTools(document.modelContext);
+        }
+      })();
+    </script></body></html><script type="module" src="/forgebook/preview/pr-129/_astro/index.astro_astro_type_script_index_0_lang.CuNVw-qC.js"></script>
