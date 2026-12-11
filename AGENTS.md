@@ -88,10 +88,18 @@ cd site && npm run build                      # Full build with type checking
   authors:                    # Required: at least one
     - github: username        # Must exist in authors.yaml with name + title
   description: "..."          # Optional: max 500 chars
-  date: "2026-02-01"          # Optional: YYYY-MM-DD
+  date: "2026-12-02"           # Optional: correct legacy publication metadata; otherwise derived from main
+  revision: 2                 # Optional: substantive update; omit on first publication
+  featuredImage:              # Optional: social previews only
+    path: media/my-notebook/architecture.png
+    alt: "The three services used in this recipe"
   tags:                       # Optional: must exist in tags.yaml
     - agents
 ```
+
+Publication and revision dates are derived from first-parent main history (UTC, no earlier than the 2026-06-02 public launch). Use an explicit `date` only to correct legacy publication metadata; it must be a valid `YYYY-MM-DD` calendar date.
+
+Before publishing, offer the default link preview, an existing recipe image, a branded author card, or a custom illustration. For custom artwork, agree on the real workflow or result to depict, use an author-approved image tool, and review it for technical accuracy at thumbnail size before registering it. Never fabricate screenshots, imply results the notebook does not produce, or generate art in CI. See [Choose a link preview](CONTRIBUTING.md#choose-a-link-preview).
 
 ### Authors (authors.yaml)
 - Keyed by GitHub username. `name` and `title` are **required** — the build throws if missing

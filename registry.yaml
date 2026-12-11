@@ -11,14 +11,14 @@
 #
 # Optional fields:
 #   - description: Short description for previews
-#   - date: Publication date (YYYY-MM-DD)
+#   - revision: Increment from 1 for a substantive update (dates come from main)
+#   - featuredImage: Social preview { path: media/<slug>/image.png, alt: "..." }
 #   - tags: List of topic tags
 
 - slug: migrate-gpt-4o-mini-to-gpt-5-1
   path: notebooks/migrate-gpt-4o-mini-to-gpt-5-1.ipynb
   title: "Migrate gpt-4o-mini to gpt-5.1"
   description: "Port a Chat Completions app from gpt-4o-mini to gpt-5.1: rename max_tokens to max_completion_tokens, remove unsupported sampling, and use reasoning_effort and verbosity."
-  date: "2026-07-07"
   authors:
     - github: meerakurup
   tags:
@@ -33,7 +33,6 @@
   path: notebooks/migrate-gpt-5-5-to-claude-opus-4-8.ipynb
   title: "Migrate GPT-5.5 to Claude Opus 4.8"
   description: "Move a Chat Completions workload from GPT-5.5 to Claude Opus 4.8 on Microsoft Foundry with one adapter, side-by-side eval gates, structured output retries, streaming normalization, and rollout checks."
-  date: "2026-06-30"
   authors:
     - github: meerakurup
   tags:
@@ -48,7 +47,6 @@
   path: notebooks/migrate-oyd-to-foundry-iq.ipynb
   title: "Migrate Azure OpenAI On Your Data to Foundry IQ"
   description: "Replace On Your Data with a Foundry IQ KB using your existing Search index, auto retrieval, and answer synthesis. Add a Prompt Agent when you need tools or workflows beyond corpus chat."
-  date: "2026-06-17"
   authors:
     - github: farzad528
   tags:
@@ -63,7 +61,6 @@
   path: notebooks/foundry-agent-part-1.ipynb
   title: "Create Your First Agent (Part 1)"
   description: "Step-by-step tutorial to deploy gpt-5.4-mini on Microsoft Foundry, create an AI agent with Web Search, and test it — all from the Foundry portal. Part 1 of 4."
-  date: "2026-06-02"
   authors:
     - github: nicholasdbrady
   tags:
@@ -77,7 +74,6 @@
   path: notebooks/foundry-agent-part-2.ipynb
   title: "Tools and Your First Code (Part 2)"
   description: "Connect your agent to Microsoft Learn and GitHub MCP servers. Handle MCP approval requests, explore the tool catalog, and see your agent defined in YAML and Python."
-  date: "2026-06-02"
   authors:
     - github: nicholasdbrady
   tags:
@@ -91,7 +87,6 @@
   path: notebooks/mai-transcribe-1-foundry.ipynb
   title: "Transcribe Audio with MAI-Transcribe-1"
   description: "Entra-first MAI-Transcribe-1 notebook with Foundry endpoint setup, local audio transcription, translation, diarization fallback guidance, and cost estimation."
-  date: "2026-06-02"
   authors:
     - github: anihitk07
   tags:
@@ -106,7 +101,6 @@
   path: notebooks/mai-voice-1-foundry.ipynb
   title: "Generate Speech with MAI-Voice-1"
   description: "MAI-Voice-1 notebook using Foundry endpoint with REST and SDK patterns, long-form synthesis, and character-based cost estimation."
-  date: "2026-06-02"
   authors:
     - github: anihitk07
   tags:
@@ -122,7 +116,6 @@
   path: notebooks/mai-image-2.ipynb
   title: "Generate Images with MAI-Image-2 and MAI-Image-2e"
   description: "MAI-Image-2 and MAI-Image-2e text-to-image notebook with prompt variations, parameter tuning, and token-based cost calculations."
-  date: "2026-06-02"
   authors:
     - github: anihitk07
   tags:
@@ -137,7 +130,6 @@
   path: notebooks/mai-image-2-foundry.ipynb
   title: "Call MAI-Image-2 from a Foundry Deployment"
   description: "Foundry-focused MAI-Image-2 notebook covering deployment-based calls, prompt variants, and cost breakdown."
-  date: "2026-06-02"
   authors:
     - github: anihitk07
   tags:
@@ -152,7 +144,6 @@
   path: notebooks/mastering-foundry-iq.ipynb
   title: "Mastering Foundry IQ"
   description: "End-to-end Foundry IQ walkthrough: every Knowledge Source type, one unified Knowledge Base, and integrations with Foundry Agent Service and Microsoft Agent Framework."
-  date: "2026-06-02"
   authors:
     - github: farzad528
   tags:
@@ -169,7 +160,6 @@
   path: notebooks/mastering-foundry-toolbox.ipynb
   title: "Mastering Toolboxes in Microsoft Foundry"
   description: "End-to-end walkthrough of Toolboxes in Microsoft Foundry: every tool type, identity, Tool Search, versioning, governance, and consuming from Agent Framework, LangGraph, and Copilot SDK."
-  date: "2026-06-07"
   authors:
     - github: zhuoqunli
   tags:
@@ -188,7 +178,6 @@
   path: notebooks/mai-transcribe-1-5.ipynb
   title: "Build Speech-to-Text with MAI-Transcribe-1.5"
   description: "Speech API multipart cookbook for MAI-Transcribe-1.5 covering baseline transcription, verbatim mode, phrase-list entity biasing, and language identification."
-  date: "2026-06-02"
   authors:
     - github: anihitk07
   tags:
@@ -201,7 +190,6 @@
   path: notebooks/mai-voice-2.ipynb
   title: "Build Multilingual TTS with MAI-Voice-2-Preview"
   description: "MAI-Voice-2-Preview notebook with REST calls, multilingual prebuilt voices, gated voice-prompting guidance, and model-card-aligned preview notes."
-  date: "2026-06-02"
   authors:
     - github: anihitk07
   tags:
@@ -214,7 +202,6 @@
   path: notebooks/mai-image-2-5.ipynb
   title: "Build a Production Editing Recipe with MAI-Image-2.5"
   description: "Private-preview MAI-Image-2.5 notebook covering text-to-image generation, image edits, safety reminders, and troubleshooting."
-  date: "2026-06-02"
   authors:
     - github: anihitk07
   tags:
@@ -227,7 +214,6 @@
   path: notebooks/sora-video-generation-rest-api.ipynb
   title: "Guide Sora 2 with Images and Audio"
   description: "Use Azure OpenAI REST calls to generate a Sora 2 clip, reuse a frame as an image reference, and add ambient audio."
-  date: "2026-06-02"
   authors:
     - github: nicholasdbrady
   tags:
@@ -242,7 +228,6 @@
   path: notebooks/microsoft-iq-in-foundry.ipynb
   title: "Microsoft IQ in Foundry"
   description: "Build your own knowledge layer in Foundry IQ: start with your own files (zero setup), then layer in Web IQ, Work IQ, and Fabric IQ, and query every source with one call."
-  date: "2026-06-02"
   authors:
     - github: farzad528
   tags:
@@ -258,7 +243,6 @@
   path: notebooks/azure-ai-search-custom-schema-citations.ipynb
   title: "Fix Agent Citations for Custom Azure AI Search Schemas"
   description: "Get real url/title citations from the Azure AI Search tool when your index fields aren't named url/title/content — register the index as an asset with a FieldMapping and use index_asset_id."
-  date: "2026-06-05"
   authors:
     - github: farzad528
   tags:
@@ -273,7 +257,6 @@
   path: notebooks/llamacloud-index-v2-azure-ai-search.ipynb
   title: "BYO Vector Store: LlamaCloud Index V2 → Azure AI Search"
   description: "Land LlamaCloud Index V2 parses in your own Azure AI Search using the official index-v2-data-sinks exporter, then query them with LlamaIndex Retrieval Harness primitives."
-  date: "2026-06-29"
   authors:
     - github: farzad528
   tags:
@@ -289,7 +272,6 @@
   path: notebooks/acu-dynamic-hitl.ipynb
   title: "Dynamic human review with Content Understanding confidence scores"
   description: "Turn Azure Content Understanding confidence scores into a per-field human-review policy: set one catch target, ship a CSV, and measure what it saves on unseen documents."
-  date: "2026-10-06"
   authors:
     - github: colinmurphy326
   tags:
@@ -303,7 +285,6 @@
   path: notebooks/mai-transcribe-2.ipynb
   title: "Run live and fast transcription with MAI models"
   description: "Use MAI-Transcribe-2-Streaming for live captions and MAI-Transcribe-2 for meeting transcription, with diarization, timestamps, and phrase-list guidance."
-  date: "2026-10-29"
   authors:
     - github: nicholasdbrady
   tags:
@@ -317,7 +298,6 @@
   path: notebooks/copilot-harness-foundry-fabric-iq.ipynb
   title: "Build a customer brief with Copilot harness and Microsoft IQ"
   description: "Prepare a customer-meeting brief with Fabric IQ records and Foundry IQ writeups. The Microsoft Copilot harness runs a reusable skill and its tools in Foundry Agent Service."
-  date: "2026-11-09"
   authors:
     - github: farzad528
   tags:
