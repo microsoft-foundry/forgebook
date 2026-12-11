@@ -1,5 +1,16 @@
 ---
 import { withBase } from "@/config";
+import {
+  cardName,
+  dateKind,
+  freshnessStatus,
+  freshnessTooltip,
+  initials,
+  listAuthors,
+  NEW_ICON_PATH,
+  UPDATED_ICON_PATH,
+} from "@/lib/freshness";
+import { loadAuthorsCache, type AuthorInfo } from "@/lib/registry";
 
 interface Author {
   github: string;
@@ -11,6 +22,7 @@ interface NotebookEntry {
   title: string;
   description?: string;
   date?: string;
+  updated?: string;
   authors: Author[];
   tags?: string[];
 }
@@ -18,10 +30,35 @@ interface NotebookEntry {
 interface Props {
   notebook: NotebookEntry;
   viewCount?: number;
+  // Each card's ids must be unique on the page, and a recipe can appear in more than one carousel and in the catalog.
+  idPrefix?: string;
+  now?: number;
+  profiles?: Record<string, AuthorInfo>;
 }
 
-const { notebook, viewCount } = Astro.props;
+const { notebook, viewCount, idPrefix = "card-", now = Date.now(), profiles = loadAuthorsCache() } = Astro.props;
 const hasViewCount = typeof viewCount === "number";
+const id = `${idPrefix}${notebook.slug}`;
+const status = freshnessStatus(notebook, now);
+const latest = notebook.updated ?? notebook.date;
+const kind = dateKind(notebook, status);
+const authors = notebook.authors.map(({ github }) => {
+  const profile = profiles[github];
+  const name = profile?.name || github;
+  // A handle without a profile shows its initials; a photo that fails to load is swapped for them by the script below.
+  const avatar = !profile
+    ? ""
+    : profile.avatar && !profile.avatar.startsWith("https://github.com/")
+      ? profile.avatar
+      : `https://github.com/${github}.png?size=40`;
+  return { name, avatar, initials: initials(name) };
+});
+const authorNames = authors.map((author) => author.name);
+const name = cardName(notebook, status, authorNames);
+const hasTags = Boolean(notebook.tags && notebook.tags.length > 0);
+const describedBy = [hasViewCount && `${id}-v`, notebook.description && `${id}-d`, hasTags && `${id}-tags`]
+  .filter(Boolean)
+  .join(" ");
 
 function tagColor(tag: string): string {
   const hash = [...tag].reduce((h, c) => ((h << 5) - h + c.charCodeAt(0)) | 0, 0);
@@ -41,86 +78,96 @@ const formattedViewCount = hasViewCount ? formatCount(viewCount) : "";
 
 <a
   href={withBase(`/notebook/${notebook.slug}`)}
-  class="notebook-card flex flex-col p-6 bg-surface-elevated rounded-xl border border-subtle hover:border-accent hover:shadow-lg transition-all h-full"
+  class="notebook-card flex flex-col p-6 bg-surface-elevated rounded-xl border border-subtle hover:border-accent hover:shadow-lg transition-shadow h-full"
+  aria-labelledby={`${id}-n`}
+  aria-describedby={describedBy || undefined}
   data-track-click={`notebook-card:${notebook.slug}`}
   data-notebook-slug={notebook.slug}
   data-notebook-title={notebook.title}
   data-notebook-description={notebook.description || ''}
   data-notebook-tags={notebook.tags?.join(',') || ''}
 >
+  <span id={`${id}-n`} hidden data-name-base={name.base} data-name-by={name.by}>{name.base + name.by}</span>
   <div class="notebook-card-main">
     <div class="notebook-card-heading">
-      <h3 class="notebook-card-title text-lg font-semibold text-primary mb-2 line-clamp-2 min-h-[3.5rem]" title={notebook.title}>
-        {notebook.title}
+      {
+        status === "new" && (
+          <span class="notebook-status" data-status="new" data-tooltip={freshnessTooltip("new")}>
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d={NEW_ICON_PATH} /></svg>
+          </span>
+        )
+      }
+      <h3 class="notebook-card-title text-lg font-semibold text-primary line-clamp-2" title={notebook.title}>
+        <span class="title-text">{notebook.title}</span>{status && <span class="sr-only">{` (${status})`}</span>}
       </h3>
       {
         hasViewCount && (
-          <span
-            class="notebook-popularity"
-            aria-label={`${formattedViewCount} views`}
-            title={`${formattedViewCount} views`}
-          >
+          <span class="notebook-popularity" id={`${id}-v`} title={`${formattedViewCount} views`}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 5.25c5.1 0 8.3 4.25 9.36 6.04a1.4 1.4 0 0 1 0 1.42c-1.06 1.79-4.26 6.04-9.36 6.04s-8.3-4.25-9.36-6.04a1.4 1.4 0 0 1 0-1.42c1.06-1.79 4.26-6.04 9.36-6.04Zm0 2c-4 0-6.67 3.2-7.64 4.75.97 1.55 3.64 4.75 7.64 4.75s6.67-3.2 7.64-4.75C18.67 10.45 16 7.25 12 7.25Zm0 1.5a3.25 3.25 0 1 1 0 6.5 3.25 3.25 0 0 1 0-6.5Zm0 2a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Z" fill="currentColor" />
             </svg>
-            <span>{formattedViewCount}</span>
+            <span>{formattedViewCount}</span><span class="sr-only">{" views"}</span>
           </span>
         )
       }
     </div>
     {
       notebook.description && (
-        <p class="notebook-card-description text-secondary text-sm mb-4 line-clamp-4 min-h-[5rem]" title={notebook.description}>
+        <p class="notebook-card-description text-secondary text-sm line-clamp-4" id={`${id}-d`}>
           {notebook.description}
         </p>
       )
     }
+    {
+      authors.length > 0 && (
+        <div class="notebook-card-authors">
+          <span class="sr-only">{`By ${listAuthors(authorNames)}.`}</span>
+          {authors.map((author) => (
+            <span class="card-author" aria-hidden="true">
+              {author.avatar ? (
+                <img src={author.avatar} alt="" class="rounded-full border border-subtle" data-initials={author.initials} />
+              ) : (
+                <span class="card-author-monogram rounded-full border border-subtle">{author.initials}</span>
+              )}
+              <span class="card-author-name" title={author.name}>{author.name}</span>
+            </span>
+          ))}
+        </div>
+      )
+    }
+    {
+      latest && (
+        <div class="notebook-card-when">
+          <span class="sr-only">{`${kind[0].toUpperCase()}${kind.slice(1)} `}</span>
+          {status === "updated" ? (
+            <span class="notebook-freshness" data-status="updated" data-tooltip={freshnessTooltip("updated", latest)}>
+              <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d={UPDATED_ICON_PATH} /></svg>
+              <time class="notebook-card-date" datetime={latest}>{latest}</time>
+            </span>
+          ) : (
+            <time class="notebook-card-date text-xs" datetime={latest}>{latest}</time>
+          )}
+        </div>
+      )
+    }
   </div>
   <div class="notebook-card-footer mt-auto">
-    <div class="notebook-card-meta flex items-center justify-between">
-      <div class="notebook-card-authors flex items-center gap-2">
-        {
-          notebook.authors.slice(0, 3).map((author) => (
-            <img
-              src={`https://github.com/${author.github}.png?size=40`}
-              alt={author.github}
-              class="w-6 h-6 rounded-full border border-subtle"
-              onerror={`this.onerror=null;this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(author.github)}&size=40&background=6366f1&color=fff&bold=true';`}
-            />
-          ))
-        }
-        {
-          notebook.authors.length > 3 && (
-            <span class="text-xs text-muted">
-              +{notebook.authors.length - 3}
-            </span>
-          )
-        }
-      </div>
-      {
-        notebook.date && (
-          <span class="notebook-card-date text-xs text-muted">{notebook.date}</span>
-        )
-      }
-    </div>
     {
-      notebook.tags && notebook.tags.length > 0 && (
-        <div class="notebook-tags-row" aria-label="Recipe tags">
-          {notebook.tags.map((tag) => (
-                <span class={`notebook-tag-chip px-2 py-1 text-xs rounded-full border font-medium ${tagColor(tag)}`} data-tag-chip title={tag}>
-                  {tag}
-                </span>
-              ))}
-          <span class="notebook-tags-overflow px-2 py-1 text-xs rounded-full border font-medium text-muted border-subtle" data-tag-overflow hidden>
-            +0
-          </span>
+      hasTags && (
+        <div class="notebook-tags-row" id={`${id}-tags`}>
+          {notebook.tags!.map((tag) => (
+            <span class={`notebook-tag-chip px-2 py-1 text-xs rounded-full border font-medium ${tagColor(tag)}`} data-tag-chip title={tag}>
+              {tag}
+            </span>
+          ))}
+          <span class="notebook-tags-overflow px-2 py-1 text-xs rounded-full border font-medium border-subtle" data-tag-overflow hidden />
         </div>
       )
     }
   </div>
 </a>
 
-<style>
+<style is:global>
   .notebook-tags-row {
     display: flex;
     flex-wrap: nowrap;
@@ -145,24 +192,46 @@ const formattedViewCount = hasViewCount ? formatCount(viewCount) : "";
     display: none !important;
   }
 
-  .notebook-card {
+  /* When not even one whole tag fits beside "+N", the first tag shrinks and ends in an ellipsis rather than vanishing. */
+  .notebook-tags-row .notebook-tag-chip[data-fit-shrink] {
+    flex-shrink: 1;
     min-width: 0;
   }
 
-  .notebook-card-main {
+  /* Dates and "+N" use the secondary text token, which keeps 4.5:1 in the dark theme where the muted token doesn't. */
+  .notebook-card-date,
+  .notebook-tags-overflow {
+    color: var(--neutral-fg-2);
+  }
+
+  .high-contrast .notebook-tags-overflow {
+    color: var(--hc-text);
+  }
+
+  .notebook-card {
+    --mark: 1.25rem;
+    --mark-gap: 2px;
+    --title-fs: 1.125rem;
+    --title-lh: 1.75rem;
     min-width: 0;
+    position: relative;
   }
 
   .notebook-card-heading {
     align-items: flex-start;
     display: flex;
     gap: 0.75rem;
+    grid-area: heading;
     justify-content: space-between;
     min-width: 0;
+    position: relative;
   }
 
-  .notebook-card-title {
+  .notebook-card-heading > .notebook-card-title {
+    flex: 1;
+    margin: 0;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .notebook-popularity {
@@ -185,92 +254,562 @@ const formattedViewCount = hasViewCount ? formatCount(viewCount) : "";
     width: 0.875rem;
   }
 
-  :global(.dark) .notebook-popularity {
+  .dark .notebook-popularity {
     background: color-mix(in srgb, var(--neutral-bg-3) 78%, #ffffff 6%);
   }
 
-  :global(.high-contrast) .notebook-popularity {
+  .high-contrast .notebook-popularity {
     background: var(--hc-bg) !important;
     border-color: var(--hc-border) !important;
     color: var(--hc-text) !important;
   }
+
+  /* New: Fluent's new_16_filled as a bare mark in the card's padding, 20px on cards and 14px in list rows. Its ink ends
+     just above and left of the title's first letter, so the title keeps its edge. */
+  .notebook-status {
+    color: var(--accent-brand);
+    display: inline-flex;
+    flex: none;
+    line-height: 1;
+  }
+
+  .notebook-status svg {
+    fill: currentColor;
+    height: 100%;
+    width: 100%;
+  }
+
+  .notebook-card-heading > .notebook-status {
+    --focal: calc(var(--mark) * var(--focal-k, 11.75) / 16);
+    height: var(--mark);
+    left: calc(-1 * (var(--focal) + var(--mark-gap)));
+    position: absolute;
+    top: calc(var(--title-lh) / 2 - 0.286 * var(--title-fs) - var(--mark-gap) - var(--focal));
+    width: var(--mark);
+  }
+
+  /* Updated: the history icon and the date share a pill shaped like the views count. */
+  .notebook-freshness {
+    align-items: center;
+    background: color-mix(in srgb, var(--neutral-bg-1) 82%, transparent);
+    border: 1px solid var(--neutral-bg-4);
+    border-radius: 9999px;
+    color: var(--neutral-fg-2);
+    display: inline-flex;
+    flex: none;
+    font-size: 0.75rem;
+    font-weight: 400;
+    gap: 0.25rem;
+    line-height: 1;
+    margin-block: -0.225rem;
+    padding: 0.35rem 0.5rem;
+    position: relative;
+  }
+
+  .notebook-freshness svg {
+    color: var(--accent-brand);
+    fill: currentColor;
+    flex: none;
+    height: 0.875rem;
+    width: 0.875rem;
+  }
+
+  .dark .notebook-freshness {
+    background: color-mix(in srgb, var(--neutral-bg-3) 78%, #fff 6%);
+  }
+
+  .high-contrast .notebook-freshness {
+    background: var(--hc-bg) !important;
+    border-color: var(--hc-border) !important;
+    color: var(--hc-text) !important;
+  }
+
+  .high-contrast :is(.notebook-status, .notebook-freshness svg) {
+    color: var(--hc-text) !important;
+  }
+
+  /* Status tooltips open upward on pointer hover, stay open while the pointer moves onto them, and Esc dismisses them
+     (WCAG 1.4.13). Keyboard focus on the card opens them too, because the marks have no focus stop of their own. Screen
+     readers get the status from the card's name and the legend, so the empty alt text keeps the tooltip out of the
+     accessibility tree. Touch screens get no tooltips; the pinned legend explains the icons there. */
+  :is(.notebook-status, .notebook-freshness)[data-tooltip]::after {
+    background: var(--neutral-fg-1);
+    border-radius: 0.4rem;
+    color: var(--neutral-bg-1);
+    content: attr(data-tooltip);
+    content: attr(data-tooltip) / "";
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    opacity: 0;
+    padding: 0.35rem 0.45rem;
+    pointer-events: none;
+    position: absolute;
+    transform: translateY(0.2rem);
+    transition: opacity 0.15s, transform 0.15s;
+    white-space: nowrap;
+    z-index: 30;
+  }
+
+  .notebook-status[data-tooltip]::after {
+    bottom: calc(100% + 0.45rem);
+    left: 0;
+  }
+
+  .notebook-freshness[data-tooltip]::after {
+    bottom: calc(100% + 0.45rem);
+    right: 0;
+  }
+
+  /* While a tooltip is open, a transparent safe area as wide as the tooltip covers the trigger and the gap above it, so a
+     straight pointer path onto the tooltip never leaves the hover area. */
+  :is(.notebook-status, .notebook-freshness)[data-tooltip]::before {
+    color: transparent;
+    content: attr(data-tooltip) / "";
+    font-size: 0.75rem;
+    font-weight: 600;
+    forced-color-adjust: none;
+    height: calc(100% + 0.45rem);
+    overflow: hidden;
+    padding: 0 0.45rem;
+    pointer-events: none;
+    position: absolute;
+    white-space: nowrap;
+  }
+
+  .notebook-status[data-tooltip]::before {
+    bottom: 0;
+    left: 0;
+  }
+
+  .notebook-freshness[data-tooltip]::before {
+    bottom: 0;
+    right: 0;
+  }
+
+  :is(.notebook-status, .notebook-freshness)[data-tooltip]::before,
+  :is(.notebook-status, .notebook-freshness)[data-tooltip]::after {
+    translate: var(--tip-nudge, 0) 0;
+  }
+
+  :is(.notebook-status, .notebook-freshness)[data-tooltip]:not([data-tip-dismissed]):hover::before {
+    pointer-events: auto;
+  }
+
+  :is(.notebook-status, .notebook-freshness)[data-tooltip]:not([data-tip-dismissed]):hover::after {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+
+  .notebook-card:focus-visible :is(.notebook-status, .notebook-freshness)[data-tooltip]:not([data-tip-dismissed])::after {
+    opacity: 1;
+    transform: none;
+  }
+
+  .high-contrast :is(.notebook-status, .notebook-freshness)[data-tooltip]::after {
+    background: var(--hc-text);
+    color: var(--hc-bg);
+  }
+
+  @media (hover: none) {
+    :is(.notebook-status, .notebook-freshness)[data-tooltip]::after,
+    :is(.notebook-status, .notebook-freshness)[data-tooltip]::before {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :is(.notebook-status, .notebook-freshness)[data-tooltip]::after {
+      transition: none;
+    }
+  }
+
+  /* Title, description, then the byline (authors left, date right) above the tags. Nothing reserves empty lines: spare
+     height collects above the byline, so bylines and tags still line up across a row. */
+  .notebook-card-main {
+    display: grid;
+    flex: 1 0 auto;
+    gap: 0.5rem 0.75rem;
+    grid-template-areas: "heading heading" "summary summary" "authors date";
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr auto;
+    min-width: 0;
+  }
+
+  .notebook-card-when {
+    align-items: center;
+    align-self: start;
+    display: inline-flex;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    grid-area: date;
+    justify-self: end;
+    min-height: 1.25rem;
+  }
+
+  .notebook-card-when .notebook-card-date {
+    white-space: nowrap;
+  }
+
+  .notebook-card-authors {
+    align-self: start;
+    display: grid;
+    gap: 0.25rem;
+    grid-area: authors;
+    min-width: 0;
+  }
+
+  .card-author {
+    align-items: center;
+    color: var(--neutral-fg-2);
+    display: grid;
+    font-size: 0.8125rem;
+    gap: 0.375rem;
+    grid-template-columns: 1.25rem minmax(0, 1fr);
+    line-height: 1.25rem;
+  }
+
+  .card-author-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .card-author img,
+  .card-author-monogram {
+    height: 1.25rem;
+    width: 1.25rem;
+  }
+
+  .card-author-monogram {
+    align-items: center;
+    background: var(--neutral-bg-1);
+    color: var(--neutral-fg-2);
+    display: inline-flex;
+    font-size: 0.625rem;
+    font-weight: 600;
+    justify-content: center;
+    line-height: 1;
+  }
+
+  .high-contrast .card-author-monogram {
+    background: var(--hc-bg);
+  }
+
+  .high-contrast :is(.card-author, .card-author-monogram, .notebook-card-date) {
+    color: var(--hc-text);
+  }
+
+  /* With the grid's row gap, the bottom margin keeps the description 16px above the byline. */
+  .notebook-card .notebook-card-description {
+    align-self: start;
+    grid-area: summary;
+    margin: 0 0 0.5rem;
+  }
+
+  .notebooks-collection-container {
+    container: collection / inline-size;
+  }
+
+  /* A one-column catalog's cards are never wider than 22rem, so a third title line costs little height and keeps a long
+     title's last words. */
+  @container collection (width < 41.5rem) {
+    .grid-view .notebook-card-title {
+      -webkit-line-clamp: 3;
+    }
+  }
+
+  /* At 320px the longest title needs a fourth line, and a short name such as "Zhuoqun Li" stays whole beside a pill. */
+  @container collection (max-width: 20rem) {
+    .grid-view .notebook-card-title {
+      -webkit-line-clamp: 4;
+    }
+
+    .grid-view .notebook-card-main {
+      column-gap: 0.5rem;
+    }
+
+    .grid-view .notebook-freshness {
+      padding-inline: 0.375rem;
+    }
+  }
+
+  /* A card is a link, so with forced colors its text is LinkText; the marks and the pill's border follow it. */
+  @media (forced-colors: active) {
+    :is(.notebook-status, .notebook-freshness svg) {
+      color: inherit;
+    }
+
+    .notebook-freshness {
+      border-color: currentColor;
+    }
+
+    :is(.notebook-status, .notebook-freshness)[data-tooltip]::after {
+      background: CanvasText;
+      color: Canvas;
+      forced-color-adjust: none;
+    }
+  }
+
+  /* List rows reflow the same card markup into title | date | tags. */
+  .notebooks-collection.list-view .notebook-card {
+    --mark: 0.875rem;
+    --mark-gap: 5.25px;
+    --title-fs: 0.95rem;
+    --title-lh: calc(0.95rem * 1.35);
+    align-items: center;
+    column-gap: 0.75rem;
+    display: grid;
+    grid-template-areas: "heading date tags";
+    grid-template-columns: minmax(0, 1fr) 6.5rem minmax(0, calc(clamp(16rem, 34vw, 24rem) - 7.25rem));
+    padding: 0.95rem 1.1rem;
+  }
+
+  .notebooks-collection.list-view :is(.notebook-card-main, .notebook-card-footer) {
+    display: contents;
+  }
+
+  .notebooks-collection.list-view :is(.notebook-card-authors, .notebook-card-description) {
+    display: none;
+  }
+
+  .notebooks-collection.list-view .notebook-card-heading {
+    margin-inline-end: 0.5rem;
+    min-width: 0;
+  }
+
+  .notebooks-collection.list-view .notebook-card-title {
+    -webkit-line-clamp: none;
+    display: block;
+    font-size: 0.95rem;
+    line-height: 1.35;
+    min-height: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .notebooks-collection.list-view .notebook-card-when {
+    align-self: center;
+  }
+
+  .notebooks-collection.list-view .notebook-freshness[data-tooltip]::after {
+    bottom: calc(100% + 0.3rem);
+  }
+
+  .notebooks-collection.list-view .notebook-freshness[data-tooltip]::before {
+    height: calc(100% + 0.3rem);
+  }
+
+  /* Plain dates end where the pill's date text ends: its .5rem padding plus its 1px border. */
+  .notebooks-collection.list-view .notebook-card-when > time {
+    padding-inline-end: calc(0.5rem + 1px);
+  }
+
+  .notebooks-collection.list-view .notebook-tags-row {
+    grid-area: tags;
+    justify-content: flex-end;
+    margin-top: 0;
+    min-width: 0;
+  }
+
+  @container collection (max-width: 639px) {
+    .notebooks-collection.list-view .notebook-card {
+      gap: 0.75rem 1rem;
+      grid-template-areas: "heading heading" "date tags";
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .notebooks-collection.list-view .notebook-card-heading {
+      margin-inline-end: 0;
+    }
+
+    .notebooks-collection.list-view .notebook-card-when {
+      justify-self: start;
+    }
+
+    .notebooks-collection.list-view .notebook-card-when > time {
+      padding-inline-end: 0;
+    }
+
+    /* A narrow row's title sits directly above the date, so Updated's tooltip opens below its pill instead. */
+    .notebooks-collection.list-view .notebook-freshness[data-tooltip]::after {
+      bottom: auto;
+      left: 0;
+      right: auto;
+      top: calc(100% + 0.3rem);
+      transform: translateY(-0.2rem);
+    }
+
+    .notebooks-collection.list-view .notebook-freshness[data-tooltip]:not([data-tip-dismissed]):hover::after {
+      transform: none;
+    }
+
+    .notebooks-collection.list-view .notebook-freshness[data-tooltip]::before {
+      bottom: auto;
+      left: 0;
+      right: auto;
+      top: 0;
+    }
+
+    .notebooks-collection.list-view .notebook-card-title {
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      display: -webkit-box;
+      text-overflow: clip;
+      white-space: normal;
+    }
+  }
 </style>
 
 <script>
-  function fitNotebookCardTags() {
-    document.querySelectorAll<HTMLElement>(".notebook-tags-row").forEach((row) => {
-      const tags = Array.from(row.querySelectorAll<HTMLElement>("[data-tag-chip]"));
-      const overflow = row.querySelector<HTMLElement>("[data-tag-overflow]");
-      if (!overflow || tags.length === 0) return;
+  const escapeHtml = (text: string) =>
+    text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
+  const monogram = (initials: string) =>
+    `<span class="card-author-monogram rounded-full border border-subtle">${escapeHtml(initials)}</span>`;
 
-      tags.forEach((tag) => { tag.hidden = false; });
-      overflow.hidden = false;
-      overflow.textContent = `+${tags.length}`;
-
-      const isListView = row.closest(".notebooks-collection.list-view");
-      const isMobileListView = isListView && window.matchMedia("(max-width: 639px)").matches;
-
-      if (isListView && !isMobileListView) {
-        const visibleCount = Math.min(2, tags.length);
-        const hiddenTags = tags.slice(visibleCount);
-        tags.forEach((tag, index) => { tag.hidden = index >= visibleCount; });
-
-        if (hiddenTags.length > 0) {
-          overflow.textContent = `+${hiddenTags.length}`;
-          overflow.title = hiddenTags.map((tag) => tag.textContent?.trim()).filter(Boolean).join(", ");
-          overflow.hidden = false;
-        } else {
-          overflow.hidden = true;
-          overflow.removeAttribute("title");
-        }
-        return;
-      }
-
-      const rowStyles = getComputedStyle(row);
-      const gap = Number.parseFloat(rowStyles.columnGap || rowStyles.gap || "0") || 0;
-      const availableWidth = row.clientWidth;
-      const overflowWidth = overflow.getBoundingClientRect().width;
-      const tagWidths = tags.map((tag) => tag.getBoundingClientRect().width);
-
-      let visibleCount = 0;
-      let usedWidth = 0;
-
-      for (let index = 0; index < tags.length; index += 1) {
-        const nextWidth = usedWidth + (visibleCount > 0 ? gap : 0) + tagWidths[index];
-        const remainingAfterThisTag = tags.length - index - 1;
-        const overflowReserve = remainingAfterThisTag > 0 ? gap + overflowWidth : 0;
-
-        if (nextWidth + overflowReserve > availableWidth) break;
-
-        visibleCount += 1;
-        usedWidth = nextWidth;
-      }
-
-      const hiddenTags = tags.slice(visibleCount);
-      tags.forEach((tag, index) => { tag.hidden = index >= visibleCount; });
-
-      if (hiddenTags.length > 0) {
-        overflow.textContent = `+${hiddenTags.length}`;
-        overflow.title = hiddenTags.map((tag) => tag.textContent?.trim()).filter(Boolean).join(", ");
-        overflow.hidden = false;
-      } else {
-        overflow.hidden = true;
-        overflow.removeAttribute("title");
-      }
+  // Esc dismisses an open status tooltip without moving the pointer or the focus (WCAG 1.4.13). It returns the next time
+  // the pointer enters the mark or the focus enters the card.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const focused = (document.activeElement as HTMLElement | null)?.closest?.(".notebook-card");
+    const open = new Set(document.querySelectorAll<HTMLElement>("[data-tooltip]:hover"));
+    focused?.querySelectorAll<HTMLElement>("[data-tooltip]").forEach((el) => open.add(el));
+    open.forEach((el) => {
+      el.setAttribute("data-tip-dismissed", "");
+      const reset = () => el.removeAttribute("data-tip-dismissed");
+      el.addEventListener("pointerleave", reset, { once: true });
+      el.closest(".notebook-card")?.addEventListener("focusout", reset, { once: true });
     });
+  });
+
+  // A carousel clips its overflow, so a tooltip from a card it only partly shows slides back inside the shell's edges,
+  // and its safe area slides with it.
+  function keepTipInside(mark: HTMLElement) {
+    const shell = mark.closest(".fp-carousel-shell");
+    if (!shell) return;
+    mark.style.removeProperty("--tip-nudge");
+    const tip = getComputedStyle(mark, "::after");
+    const width =
+      Number.parseFloat(tip.width) +
+      (tip.boxSizing === "border-box" ? 0 : Number.parseFloat(tip.paddingLeft) + Number.parseFloat(tip.paddingRight));
+    const box = mark.getBoundingClientRect();
+    const edge = shell.getBoundingClientRect();
+    // A positioned box resolves left to pixels even when it is anchored by right, measured from the mark's padding edge.
+    const start = box.left + Number.parseFloat(getComputedStyle(mark).borderLeftWidth) + Number.parseFloat(tip.left);
+    const nudge = start < edge.left ? edge.left - start : start + width > edge.right ? edge.right - start - width : 0;
+    if (nudge) mark.style.setProperty("--tip-nudge", `${nudge.toFixed(1)}px`);
   }
+
+  const openTips = (root: Element) =>
+    Array.from(root.querySelectorAll<HTMLElement>("[data-tooltip]")).filter(
+      (mark) => mark.matches(":hover") || mark.closest(".notebook-card")?.matches(":focus-visible"),
+    );
+
+  document.addEventListener("pointerover", (event) => {
+    const mark = (event.target as Element | null)?.closest?.<HTMLElement>(".fp-carousel [data-tooltip]");
+    if (mark) keepTipInside(mark);
+  });
+  document.addEventListener("focusin", (event) => {
+    const card = (event.target as Element | null)?.closest?.(".fp-carousel .notebook-card");
+    if (card) requestAnimationFrame(() => card.querySelectorAll<HTMLElement>("[data-tooltip]").forEach(keepTipInside));
+  });
+  document.addEventListener(
+    "scroll",
+    (event) => {
+      if (event.target instanceof Element && event.target.matches(".fp-carousel")) openTips(event.target).forEach(keepTipInside);
+    },
+    { capture: true, passive: true },
+  );
+  // A profile photo that fails to load is replaced by the author's initials.
+  document.addEventListener(
+    "error",
+    (event) => {
+      const img = event.target;
+      if (img instanceof HTMLImageElement && img.dataset.initials) img.outerHTML = monogram(img.dataset.initials);
+    },
+    true,
+  );
+
+  // Tags keep their authored order and show as many as fit, then "+N", announced as "+N more tags: a, b". Wide list rows
+  // keep a two-tag cap but are measured too. The room kept for "+N" is measured for the count actually hidden, and when
+  // the first tag can't fit whole beside it, the first tag shortens with an ellipsis; only when it would keep less than
+  // 3rem does the first later tag that fits whole stand in for it.
+  function fitTags(row: HTMLElement) {
+    const chips = Array.from(row.querySelectorAll<HTMLElement>("[data-tag-chip]"));
+    const more = row.querySelector<HTMLElement>("[data-tag-overflow]");
+    if (!more || chips.length === 0 || !row.clientWidth) return;
+    const label = (count: number, names: string[] = []) => {
+      more.innerHTML = `+${count}<span class="sr-only"> more tags${names.length ? `: ${escapeHtml(names.join(", "))}` : ""}</span>`;
+    };
+    chips.forEach((chip) => {
+      chip.hidden = false;
+      chip.removeAttribute("data-fit-shrink");
+    });
+    more.hidden = false;
+    const listRow =
+      Boolean(row.closest(".list-view")) && (row.closest(".notebooks-collection-container")?.clientWidth ?? 0) > 639;
+    const cap = listRow ? 2 : chips.length;
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+    const available = row.clientWidth;
+    const widths = chips.map((chip) => chip.getBoundingClientRect().width);
+    // "+N" is measured alone in the row, so overflowing chips can't squeeze it.
+    chips.forEach((chip) => {
+      chip.hidden = true;
+    });
+    const reserved = new Map<number, number>();
+    const reserve = (count: number) => {
+      if (!reserved.has(count)) {
+        label(count);
+        reserved.set(count, gap + more.getBoundingClientRect().width);
+      }
+      return reserved.get(count)!;
+    };
+    let shown: HTMLElement[] = [];
+    let used = 0;
+    for (let index = 0; index < cap; index += 1) {
+      const next = used + (shown.length ? gap : 0) + widths[index];
+      const rest = chips.length - index - 1;
+      if (next + (rest ? reserve(rest) : 0) > available) break;
+      shown.push(chips[index]);
+      used = next;
+    }
+    if (shown.length === 0) {
+      const room = available - reserve(chips.length - 1);
+      const minTag = 3 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const whole = room < minTag ? chips.find((_, index) => index > 0 && widths[index] <= room) : undefined;
+      shown = [whole ?? chips[0]];
+      if (!whole) chips[0].setAttribute("data-fit-shrink", "");
+    }
+    const hiddenChips = chips.filter((chip) => !shown.includes(chip));
+    chips.forEach((chip) => {
+      chip.hidden = !shown.includes(chip);
+    });
+    if (hiddenChips.length > 0) {
+      const hiddenNames = hiddenChips.map((chip) => chip.textContent?.trim() ?? "");
+      label(hiddenChips.length, hiddenNames);
+      more.title = hiddenNames.join(", ");
+    } else {
+      more.hidden = true;
+      more.removeAttribute("title");
+    }
+  }
+
+  const fitAllTags = () => document.querySelectorAll<HTMLElement>(".notebook-tags-row").forEach(fitTags);
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", fitNotebookCardTags, { once: true });
+    document.addEventListener("DOMContentLoaded", fitAllTags, { once: true });
   } else {
-    fitNotebookCardTags();
+    fitAllTags();
   }
 
-  document.addEventListener("forgebook:cards-resized", fitNotebookCardTags);
+  document.addEventListener("forgebook:cards-resized", fitAllTags);
+  document.fonts?.ready.then(fitAllTags);
 
-  const tagRows = document.querySelectorAll<HTMLElement>(".notebook-tags-row");
-  if ("ResizeObserver" in window && tagRows.length > 0) {
-    const resizeObserver = new ResizeObserver(() => fitNotebookCardTags());
-    tagRows.forEach((row) => resizeObserver.observe(row));
+  if ("ResizeObserver" in window) {
+    const tagObserver = new ResizeObserver((entries) => entries.forEach((entry) => fitTags(entry.target as HTMLElement)));
+    document.querySelectorAll<HTMLElement>(".notebook-tags-row").forEach((row) => tagObserver.observe(row));
   }
 </script>
+

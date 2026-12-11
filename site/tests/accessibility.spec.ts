@@ -17,6 +17,12 @@ test.describe("Accessibility", () => {
     await expectNoAccessibilityViolations(page);
   });
 
+  test("homepage headings descend one level at a time", async ({ page }) => {
+    await page.goto(sitePath("/"));
+    const results = await new AxeBuilder({ page }).withRules(["heading-order"]).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
   test("recipe page passes automated WCAG checks", async ({ page }) => {
     await page.goto(sitePath("/notebook/foundry-agent-part-1/"));
     await expect(page.getByRole("heading", { name: "Create Your First Agent (Part 1)", level: 1 })).toBeVisible();
@@ -36,6 +42,20 @@ test.describe("Accessibility", () => {
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
+  });
+
+  test("dark theme muted text passes automated WCAG checks", async ({ page }) => {
+    await page.goto(sitePath("/"));
+    await page.evaluate(() => localStorage.setItem("theme", "dark"));
+    await page.reload();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+
+    await expectNoAccessibilityViolations(page);
+
+    await page.getByRole("button", { name: "Search notebooks" }).click();
+    await expect(page.getByRole("dialog", { name: "Search notebooks" })).toBeVisible();
+
+    await expectNoAccessibilityViolations(page);
   });
 
   test("high contrast mode preserves a visible keyboard focus indicator", async ({ page }) => {

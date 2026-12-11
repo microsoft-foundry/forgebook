@@ -81,7 +81,7 @@
   --neutral-bg-4: #0a0a0a;      /* Borders, dividers */
   --neutral-fg-1: #ffffff;      /* Primary text */
   --neutral-fg-2: #adadad;      /* Secondary text */
-  --neutral-fg-3: #737373;      /* Tertiary/disabled text */
+  --neutral-fg-3: #8f8f8f;      /* Tertiary text: at least 4.5:1 on bg-1 to bg-3, a clear step below fg-2 */
   --accent-brand: #7b7fd1;      /* Fluent brand purple - rest */
   --accent-brand-hover: #8a8dd9; /* Fluent brand purple - hover */
   --accent-brand-pressed: #9a9de0; /* Fluent brand purple - pressed */
@@ -324,6 +324,47 @@ img.emoji {
 
   .site-nav-actions .hc-hover {
     padding-inline: 0.375rem;
+  }
+}
+
+/* Landscape phones: a slimmer sticky header leaves more of the short screen to the page. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .site-nav {
+    padding-block: 0.5rem;
+  }
+}
+
+/* Touch screens: compact icon buttons take taps across a 44px band. The band
+   grows vertically, since the phone header leaves only 4px between icons. */
+@media (pointer: coarse) {
+  .touch-target {
+    position: relative;
+  }
+
+  .touch-target::before {
+    content: "";
+    height: max(100%, 2.75rem);
+    inset-inline: -0.125rem;
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+}
+
+/* Footer links are at least 24px tall (WCAG 2.5.8) and 44px on touch screens. */
+.footer-links > a {
+  align-items: center;
+  display: inline-flex;
+  min-height: 1.5rem;
+}
+
+@media (pointer: coarse) {
+  .footer-links {
+    row-gap: 0;
+  }
+
+  .footer-links > a {
+    min-height: 2.75rem;
   }
 }
 

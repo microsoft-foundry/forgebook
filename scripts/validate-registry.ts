@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "yaml";
+import { validateFeaturedImage } from "../site/src/lib/featured-image.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -28,6 +29,8 @@ interface NotebookEntry {
   authors: Author[];
   description?: string;
   date?: string;
+  revision?: number;
+  featuredImage?: unknown;
   tags?: string[];
 }
 
@@ -67,6 +70,12 @@ function validateGitHubUsername(username: string): boolean {
 
 function validateNotebookPath(notebookPath: string): boolean {
   return /^notebooks\/.*\.ipynb$/.test(notebookPath);
+}
+
+function validateDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === date;
 }
 
 function main(): void {
@@ -196,10 +205,18 @@ function main(): void {
     }
 
     // Optional field validation
-    if (entry.date && !/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
-      warnings.push(
-        `${prefix}: Date should be in YYYY-MM-DD format, got '${entry.date}'`
-      );
+    if (entry.date !== undefined && !validateDate(entry.date)) {
+      errors.push(`${prefix}: date must be a valid calendar date in YYYY-MM-DD format`);
+    }
+    if (entry.revision !== undefined && (!Number.isSafeInteger(entry.revision) || entry.revision < 1)) {
+      errors.push(`${prefix}: revision must be a positive integer`);
+    }
+    if (entry.featuredImage !== undefined) {
+      try {
+        validateFeaturedImage(REPO_ROOT, entry.featuredImage);
+      } catch (error) {
+        errors.push(`${prefix}: ${error instanceof Error ? error.message : error}`);
+      }
     }
 
     if (entry.tags) {

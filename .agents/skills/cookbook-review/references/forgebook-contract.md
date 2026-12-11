@@ -14,7 +14,8 @@ Required fields:
 Optional fields:
 
 - `description`: max 500 characters
-- `date`: `YYYY-MM-DD`
+- `featuredImage`: optional local media path and descriptive alt for sharing
+- `revision`: increment only for a substantive update; do not enter a draft or publication date
 - `tags`: each tag must exist in `tags.yaml`
 
 Author rules:

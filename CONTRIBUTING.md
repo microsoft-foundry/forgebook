@@ -22,7 +22,6 @@ For site bugs, use the [Bug Report template](https://github.com/microsoft-foundr
      path: notebooks/my-notebook.ipynb
      title: "My Awesome Notebook"
      description: "A brief description of what this notebook demonstrates."
-     date: "2026-02-01"
      authors:
        - github: your-github-username
      tags:
@@ -34,7 +33,7 @@ For site bugs, use the [Bug Report template](https://github.com/microsoft-foundr
      name: "Your Display Name"
      title: "Your Role or Title"
    ```
-5. Validate and open a PR:
+5. Choose a [link preview](#choose-a-link-preview), then validate and open a PR:
    ```bash
    cd scripts && npx tsx validate-registry.ts
    ```
@@ -65,8 +64,31 @@ The command reads PR content through the GitHub CLI as data, then uses Copilot C
 | `title` | Yes | Display title |
 | `authors` | Yes | At least one `- github: username` entry |
 | `description` | No | Max 500 characters |
-| `date` | No | Publication date (`YYYY-MM-DD`) |
+| `featuredImage` | No | Social preview only: an object with `path` (relative to `notebooks/`, under `media/`) and descriptive `alt` text |
+| `revision` | No | Positive integer, initially 1. Increment only for a substantive update |
 | `tags` | No | Topic tags from `tags.yaml` |
+
+### Choose a link preview
+
+Leave `featuredImage` out to share the standard Forgebook image. To choose another before publishing, run `npm run recipe:image -- <slug>` from `site/` after installing its locked dependencies. It lists images from the rendered recipe and lets you select one by number or generate a 1200 × 630 author card. The card uses the same light-mode logo SVG, Segoe UI typeface, neutral text colors, and spacing rhythm as the Forgebook site header, then adds the recipe title and description and the lead author's photo, name, and role. Coauthors are credited by name. It uses a fixed layout, not an image model. Use `--photo <local-file>` if the profile photo is unavailable.
+
+Review the image at link-preview size. Prefer an actual result or a legible diagram over generic artwork. Check screenshots for private data and use only images cleared for redistribution. For new custom art, put the approved file in `notebooks/media/<slug>/`. For an externally hosted image, import an approved local copy first. The build doesn't fetch artwork from the network.
+
+The command prints the registry fields; it does not edit the registry or publish anything. For example:
+
+```yaml
+  featuredImage:
+    path: media/my-notebook/architecture.png
+    alt: "An invoice moves from extraction to human approval before submission."
+```
+
+PNG, JPEG, WebP, GIF and SVG sources are rendered to a static shareable PNG without cropping. Check `images/recipes/<slug>.png` under your PR preview's base URL. The image changes link previews, not the recipe layout or catalog cards.
+
+### Publish or update a recipe
+
+Do **not** set a date when drafting. The UTC day the slug first appeared on `main` is its publication date (June 2, 2026 for pre-launch recipes). A PR preview for a new slug has no publication date. Full Git history is required to build; in a local clone, keep `origin/main` current.
+
+For a substantive revision (for example, a new API walkthrough or a materially changed result), set `revision: 2` on the existing slug; increment it again for the next substantive revision. The day the increase reaches `main` becomes **Updated** and moves the recipe back into Latest. Its original publication date and RSS `pubDate` stay intact. Typo fixes and image-only changes need no bump; keep any existing revision number.
 
 ## Notebook Guidelines
 

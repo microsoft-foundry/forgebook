@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "yaml";
 import type { Loader } from "astro/loaders";
+import { publicationHistory, revisionOf } from "./lib/publication";
+import { validateFeaturedImage, type FeaturedImage } from "./lib/featured-image.mts";
 
 // Define the Author schema
 const authorSchema = z.object({
@@ -30,6 +32,8 @@ function registryLoader(): Loader {
         title: string;
         description?: string;
         date?: string;
+        revision?: number;
+        featuredImage?: FeaturedImage;
         authors: Array<{ github: string }>;
         tags?: string[];
       }>;
@@ -40,8 +44,17 @@ function registryLoader(): Loader {
       const allowedTags = new Set<string>(yaml.parse(tagsContent) as string[]);
 
       store.clear();
+      // Recipe Factory serves a temporary, gitless draft snapshot with `astro dev`.
+      const draftSnapshot = import.meta.env.DEV && !fs.existsSync(path.join(repoRoot, ".git"));
+      if (draftSnapshot) logger.info("Draft snapshot: no public release dates.");
+      const history = draftSnapshot ? undefined : publicationHistory(repoRoot);
 
       for (const entry of entries) {
+        const published = history?.get(entry.slug);
+        if (revisionOf(entry) < (published?.revision ?? 1)) {
+          throw new Error(`${entry.slug}: do not remove or decrease a published revision`);
+        }
+        if (entry.featuredImage !== undefined) validateFeaturedImage(repoRoot, entry.featuredImage);
         const notebookPath = path.join(repoRoot, entry.path);
 
         if (!fs.existsSync(notebookPath)) {
@@ -63,6 +76,8 @@ function registryLoader(): Loader {
           id: entry.slug,
           data: {
             ...entry,
+            date: entry.date ?? published?.date,
+            updated: published?.updated,
             notebook: notebookJson,
           },
         });
@@ -81,6 +96,8 @@ function registryLoader(): Loader {
       title: z.string(),
       description: z.string().optional(),
       date: z.string().optional(),
+      updated: z.string().optional(),
+      featuredImage: z.object({ path: z.string(), alt: z.string() }).optional(),
       authors: z.array(authorSchema),
       tags: z.array(z.string()).optional(),
       notebook: z.any(), // The raw notebook JSON

@@ -343,6 +343,48 @@ function enhanceCallouts(html: string): string {
   return template.innerHTML;
 }
 
+function collapseWhitespace(text: string | null | undefined): string {
+  return (text ?? "").replace(/\s+/g, " ").trim();
+}
+
+function tableScrollLabel(table: Element): string {
+  const caption = collapseWhitespace(table.querySelector(":scope > caption")?.textContent);
+  if (caption) return caption;
+
+  const headerRow = table.querySelector(":scope > thead > tr") ?? table.querySelector("tr");
+  const headers = Array.from(headerRow?.querySelectorAll(":scope > th") ?? [], (th) =>
+    collapseWhitespace(th.textContent)
+  ).filter(Boolean);
+  if (headers.length === 0) return "Table";
+
+  const shown = headers.slice(0, 4).join(", ");
+  const hidden = headers.length - 4;
+  return hidden > 0 ? `Table: ${shown} and ${hidden} more` : `Table: ${shown}`;
+}
+
+/**
+ * Give every rendered table (Markdown and HTML outputs such as DataFrames) its own
+ * horizontal scroll container so wide tables never widen the page on phones.
+ * The page script exposes the container as a named, focusable region only while
+ * its table actually overflows.
+ */
+function wrapTables(html: string): string {
+  const template = dom.window.document.createElement("template");
+  template.innerHTML = html;
+
+  template.content.querySelectorAll("table").forEach((table) => {
+    if (table.parentElement?.closest("table, .notebook-table")) return;
+
+    const wrapper = dom.window.document.createElement("div");
+    wrapper.className = "notebook-table";
+    wrapper.setAttribute("data-scroll-label", tableScrollLabel(table));
+    table.parentNode?.insertBefore(wrapper, table);
+    wrapper.appendChild(table);
+  });
+
+  return template.innerHTML;
+}
+
 /**
  * Rewrite relative `.ipynb` links so they point to the rendered notebook pages.
  *
@@ -403,6 +445,8 @@ export function renderNotebook(notebookJson: unknown, notebookPath: string, base
 
     // Upgrade portable blockquote callouts to styled callout elements
     result = enhanceCallouts(result);
+
+    result = wrapTables(result);
 
     result = markMermaidBlocks(result);
 

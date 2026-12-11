@@ -22,6 +22,7 @@ import { sitePath } from "./site-path";
  */
 interface Envelope {
   name: string;
+  tags?: Record<string, string>;
   data?: {
     baseType?: string;
     baseData?: {
@@ -113,6 +114,13 @@ function findEvents(captured: Envelope[], eventName: string): Envelope[] {
 function findPageViews(captured: Envelope[]): Envelope[] {
   return captured.filter((e) => e.data?.baseType === "PageviewData");
 }
+
+/** Envelopes the SDK actually sent, excluding the in-page test bridge copies. */
+function sentEnvelopes(captured: Envelope[]): Envelope[] {
+  return captured.filter((e) => typeof e.name === "string" && e.tags !== undefined);
+}
+
+const SYNTHETIC_SOURCE = "ai.operation.syntheticSource";
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -448,5 +456,105 @@ test.describe("Telemetry", () => {
         navigationType: expect.any(String),
       });
     }
+  });
+});
+
+test.describe("Telemetry hardening", () => {
+  test("an automated browser tags every sent item as synthetic traffic", async ({ page }) => {
+    const captured = await setupCapture(page);
+    await page.goto(NOTEBOOK);
+    expect(await page.evaluate(() => navigator.webdriver)).toBe(true);
+
+    await page.getByRole("button", { name: "Copy page" }).click();
+    await page.waitForTimeout(500);
+    await flush(page, captured);
+
+    const sent = sentEnvelopes(captured);
+    expect(sent.some((e) => e.data?.baseType === "PageviewData")).toBe(true);
+    expect(sent.some((e) => e.data?.baseType === "EventData")).toBe(true);
+    for (const envelope of sent) {
+      expect(envelope.tags?.[SYNTHETIC_SOURCE]).toMatch(/^Automation: webdriver/);
+    }
+  });
+
+  const browserProfiles = [
+    {
+      title: "a reader's browser sends no synthetic-source tag",
+      headlessUserAgent: false,
+      brands: ["Chromium", "Microsoft Edge"],
+      expected: undefined,
+    },
+    {
+      title: "a HeadlessChrome user agent is tagged without webdriver",
+      headlessUserAgent: true,
+      brands: null,
+      expected: "Automation: headless",
+    },
+    {
+      title: "a HeadlessChrome client-hint brand is tagged without webdriver",
+      headlessUserAgent: false,
+      brands: ["Chromium", "HeadlessChrome"],
+      expected: "Automation: headless",
+    },
+  ];
+
+  for (const profile of browserProfiles) {
+    test(profile.title, async ({ page }) => {
+      const captured = await setupCapture(page);
+      await page.addInitScript(({ headlessUserAgent, brands }) => {
+        // Safari user agents on the iPhone and iPad projects carry no Chrome token to rewrite, so the headless
+        // profile uses a fixed HeadlessChrome user agent.
+        const readerAgent = navigator.userAgent.replace("HeadlessChrome/", "Chrome/");
+        const userAgent = headlessUserAgent
+          ? "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/150.0.0.0 Safari/537.36"
+          : readerAgent;
+        const userAgentData = brands ? { brands: brands.map((brand) => ({ brand, version: "150" })) } : undefined;
+        Object.defineProperty(navigator, "webdriver", { configurable: true, get: () => false });
+        Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => userAgent });
+        Object.defineProperty(navigator, "userAgentData", { configurable: true, get: () => userAgentData });
+      }, { headlessUserAgent: profile.headlessUserAgent, brands: profile.brands });
+
+      await page.goto(HOME);
+      await flush(page, captured);
+
+      const sent = sentEnvelopes(captured);
+      expect(sent.length).toBeGreaterThan(0);
+      for (const envelope of sent) {
+        expect(envelope.tags?.[SYNTHETIC_SOURCE]).toBe(profile.expected);
+      }
+    });
+  }
+
+  test("click tracking survives non-element targets and unparseable links", async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    const captured = await setupCapture(page);
+    await page.goto(HOME);
+
+    await page.evaluate(() => {
+      document.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.trackClick = "text-node-probe";
+      button.textContent = "Probe";
+
+      const link = document.createElement("a");
+      link.setAttribute("href", "http://[");
+      link.dataset.trackClick = "unparseable-href-probe";
+      link.textContent = "Broken link";
+      link.addEventListener("click", (event) => event.preventDefault());
+
+      document.body.append(button, link);
+      button.firstChild?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      link.click();
+      button.remove();
+      link.remove();
+    });
+    await flush(page, captured);
+
+    expect(pageErrors).toEqual([]);
+    const labels = findEvents(captured, "Click").map((e) => e.data?.baseData?.properties?.label);
+    expect(labels).toEqual(expect.arrayContaining(["text-node-probe", "unparseable-href-probe"]));
   });
 });

@@ -10,9 +10,11 @@ interface SchemaContext {
 }
 
 interface TechArticleSchemaContext extends SchemaContext {
+  organizationImageUrl: string;
   title: string;
   description?: string;
   publishedTime?: string;
+  modifiedTime?: string;
   tags: string[];
   authors: ResolvedAuthor[];
   notebookPath: string;
@@ -70,7 +72,7 @@ export function buildTechArticleSchema(context: TechArticleSchemaContext): JsonL
   return {
     "@context": "https://schema.org",
     "@graph": [
-      organizationSchema(context.socialImageUrl),
+      organizationSchema(context.organizationImageUrl),
       websiteSchema(context),
       {
         "@type": "TechArticle",
@@ -81,7 +83,7 @@ export function buildTechArticleSchema(context: TechArticleSchemaContext): JsonL
         mainEntityOfPage: context.canonicalUrl,
         image: context.socialImageUrl,
         datePublished: context.publishedTime,
-        dateModified: context.publishedTime,
+        dateModified: context.modifiedTime ?? context.publishedTime,
         author: authorNodes,
         publisher: { "@id": organizationId },
         isPartOf: { "@id": websiteId },

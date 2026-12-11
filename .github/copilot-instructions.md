@@ -18,7 +18,7 @@ For any changes to `registry.yaml`:
 - Slugs must match pattern: `^[a-z0-9]+(?:-[a-z0-9]+)*$` (lowercase letters, numbers, hyphens only)
 - Paths must start with `notebooks/` and end with `.ipynb`
 - Required fields: `slug`, `path`, `title`, `authors` (at least one with `github` username)
-- Optional: `description` (max 500 chars), `date` (YYYY-MM-DD), `tags`
+- Optional: `description` (max 500 chars), `date` (valid `YYYY-MM-DD`; only for correcting legacy publication metadata), `featuredImage` (local media path and alt), `revision` (increment for a substantive update), `tags`. Dates otherwise derive from `main`.
 - Tags must exist in `tags.yaml` — unknown tags fail CI
 - Authors must exist in `authors.yaml` with `name` and `title`
 

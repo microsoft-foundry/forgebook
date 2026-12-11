@@ -29,6 +29,8 @@ _Skip if this PR only touches site code._
 - [ ] No site-specific metadata inside the notebook
 - [ ] No secrets, tenant-specific values, or private endpoints are committed
 - [ ] Images stored in `notebooks/media/<slug>/` with descriptive alt text
+- [ ] Considered the recipe's link preview: default, approved recipe image, or generated author card (`cd site && npm run recipe:image -- <slug>`)
+- [ ] Omitted draft dates; incremented `revision` only if this is a substantive update to a published recipe
 - [ ] Data files stored in `notebooks/data/<slug>/` when applicable
 
 ### Site changes

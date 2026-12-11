@@ -1,10 +1,13 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import NotebookCard from "@/components/NotebookCard.astro";
+import FreshnessLegend from "@/components/FreshnessLegend.astro";
 import Logo from "@/components/Logo.astro";
 import { getCollection } from "astro:content";
 import { absoluteSiteUrl, REPO_URL, SITE } from "@/config";
 import { buildHomeSchema } from "@/lib/schema";
+import { freshnessStatus } from "@/lib/freshness";
+import { loadAuthorsCache } from "@/lib/registry";
 import popularRaw from "@/data/popular.json";
 
 interface PopularData {
@@ -26,9 +29,11 @@ const notebooks = notebooksCollection.map((entry) => ({
   title: entry.data.title,
   description: entry.data.description,
   date: entry.data.date,
+  updated: entry.data.updated,
+  latest: entry.data.updated ?? entry.data.date ?? "",
   authors: entry.data.authors,
   tags: entry.data.tags,
-}));
+})).sort((a, b) => b.latest.localeCompare(a.latest) || a.title.localeCompare(b.title));
 
 // Build the "Popular" carousel from analytics-backed entries only.
 type NotebookSummary = (typeof notebooks)[number];
@@ -44,6 +49,15 @@ const popularNotebooks = [...popularData.notebooks]
     return { ...notebook, viewCount: popular.views };
   })
   .filter((notebook): notebook is PopularNotebook => Boolean(notebook));
+
+// Popular needs rankings that match a current recipe and at least 12 recipes. New and updated lists every recipe first
+// published or revised in the last 30 days, newest first; without Popular it stands alone under its own heading, and
+// with neither the catalog comes first. Any fresh recipe puts a carousel on the page, so the legend always sits by it.
+const now = Date.now();
+const profiles = loadAuthorsCache();
+const freshNotebooks = notebooks.filter((notebook) => freshnessStatus(notebook, now));
+const showPopular = popularNotebooks.length > 0 && notebooks.length >= 12;
+const showLegend = freshNotebooks.length > 0;
 
 // Collect tags actually used by current notebooks, preserving order
 const usedTagsSet = new Set<string>();
@@ -72,27 +86,76 @@ const homeSchema = buildHomeSchema({
     </section>
 
     <section class="recipe-listings">
-      {popularNotebooks.length > 0 && notebooks.length >= 12 && (
-        <section class="popular-section" id="popular-section" role="region" aria-labelledby="popular-heading">
-          <div class="popular-section-header">
-            <h2 id="popular-heading" class="text-2xl font-semibold text-primary flex items-center gap-2">
-              <svg class="w-5 h-5 text-amber-500" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-              </svg>
-              Popular
-            </h2>
+      <div class="fp-browse">
+      {
+        showLegend && (
+          <div class="fp-legend">
+            <FreshnessLegend />
           </div>
-          <div class="popular-carousel-shell">
-            <div class="popular-carousel" role="list" tabindex="0" aria-label="Most Popular recipes">
-            {popularNotebooks.map((notebook) => (
-              <div class="popular-card-wrapper" role="listitem">
-                <NotebookCard notebook={notebook} viewCount={notebook.viewCount} />
-              </div>
-            ))}
+        )
+      }
+      {
+        showPopular && (
+          <section class="fp-section" aria-labelledby="fp-featured-title">
+            {/* The tabs are the visible heading; this keeps the outline h1 > h2 > h3 for screen readers. */}
+            <h2 class="sr-only" id="fp-featured-title">Featured recipes</h2>
+            <div class="fp-tabs" role="tablist" aria-label="Browse featured recipes">
+              <button class="fp-tab" type="button" role="tab" id="fp-tab-popular" aria-selected="true" aria-controls="fp-panel-popular" tabindex="0">Popular</button>
+              <button class="fp-tab" type="button" role="tab" id="fp-tab-fresh" aria-selected="false" aria-controls="fp-panel-fresh" tabindex="-1">New and updated</button>
             </div>
-          </div>
-        </section>
-      )}
+            <div class="fp-panels">
+              <div class="fp-tab-panel" id="fp-panel-popular" role="tabpanel" aria-labelledby="fp-tab-popular">
+                <div class="fp-carousel-shell">
+                  <div class="fp-carousel" id="fp-popular" role="list" tabindex="0" aria-label="Popular recipes">
+                    {popularNotebooks.map((notebook) => (
+                      <div class="fp-card-wrapper" role="listitem">
+                        <NotebookCard notebook={notebook} viewCount={notebook.viewCount} idPrefix="pop-" now={now} profiles={profiles} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              {/* With nothing to list, the tab says so where its carousel would be, and the panel takes focus instead. */}
+              <div class="fp-tab-panel" id="fp-panel-fresh" role="tabpanel" aria-labelledby="fp-tab-fresh" tabindex={freshNotebooks.length ? undefined : 0} data-inactive>
+                {freshNotebooks.length ? (
+                  <div class="fp-carousel-shell">
+                    <div class="fp-carousel" id="fp-fresh" role="list" tabindex="0" aria-label="New and updated recipes">
+                      {freshNotebooks.map((notebook) => (
+                        <div class="fp-card-wrapper" role="listitem">
+                          <NotebookCard notebook={notebook} idPrefix="fresh-" now={now} profiles={profiles} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p class="fp-empty">No new or updated recipes in the last 30 days.</p>
+                )}
+              </div>
+            </div>
+          </section>
+        )
+      }
+      {/* One tab is not a choice, so without Popular, New and updated stands alone under a plain heading. */}
+      {
+        !showPopular && freshNotebooks.length > 0 && (
+          <section class="fp-section" aria-labelledby="fp-fresh-title">
+            <h2 class="fp-all-title fp-section-title text-primary" id="fp-fresh-title">New and updated</h2>
+            <div class="fp-panels">
+              <div class="fp-tab-panel">
+                <div class="fp-carousel-shell">
+                  <div class="fp-carousel" id="fp-fresh" role="list" tabindex="0" aria-label="New and updated recipes">
+                    {freshNotebooks.map((notebook) => (
+                      <div class="fp-card-wrapper" role="listitem">
+                        <NotebookCard notebook={notebook} idPrefix="fresh-" now={now} profiles={profiles} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        )
+      }
 
       <section class="all-recipes-section" aria-labelledby="all-recipes-heading">
         <div class="recipes-heading-row">
@@ -136,6 +199,7 @@ const homeSchema = buildHomeSchema({
                     <span class="sr-only">Filter tags</span>
                     <span class="tag-filter-summary-count" data-tag-summary></span>
                   </summary>
+                  <div class="tag-filter-scrim" data-tag-scrim aria-hidden="true"></div>
                   <div class="tag-filter-menu" role="group" aria-label="Filter by tag">
                     <div class="tag-filter-menu-header">
                       <div>
@@ -178,20 +242,23 @@ const homeSchema = buildHomeSchema({
           </div>
         </div>
 
-        <div class="notebooks-collection grid-view" id="notebooks-grid" data-view="grid">
-          {notebooks.map((notebook) => (
-            <div
-              class="notebook-card-wrapper h-full"
-              data-date={notebook.date ?? ""}
-              data-tags={(notebook.tags ?? []).join(",")}
-              data-title={notebook.title}
-              data-views={viewsBySlug.get(notebook.slug) ?? 0}
-            >
-              <NotebookCard notebook={notebook} />
-            </div>
-          ))}
+        <div class="notebooks-collection-container">
+          <div class="notebooks-collection grid-view" id="notebooks-grid" data-view="grid">
+            {notebooks.map((notebook) => (
+              <div
+                class="notebook-card-wrapper h-full"
+                data-date={notebook.latest}
+                data-tags={(notebook.tags ?? []).join(",")}
+                data-title={notebook.title}
+                data-views={viewsBySlug.get(notebook.slug) ?? 0}
+              >
+                <NotebookCard notebook={notebook} idPrefix="all-" now={now} profiles={profiles} />
+              </div>
+            ))}
+          </div>
         </div>
       </section>
+      </div>
 
       {
         notebooks.length === 0 && (
@@ -231,98 +298,11 @@ jupyter notebook`}</code></pre>
     gap: 3rem;
   }
 
-  .section-eyebrow {
-    color: var(--neutral-fg-3);
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    margin-bottom: 0.35rem;
-    text-transform: uppercase;
-  }
-
-  .popular-section {
-    border-bottom: 1px solid var(--neutral-bg-4);
-    padding-bottom: 2rem;
-  }
-
-  .popular-section-header,
   .recipes-heading-row {
     align-items: end;
     display: flex;
     gap: 1rem;
     justify-content: space-between;
-  }
-
-  .popular-section-header {
-    margin-bottom: 1rem;
-  }
-
-  .popular-carousel-shell {
-    --popular-card-width: 22rem;
-    position: relative;
-  }
-
-  .popular-carousel-shell::after {
-    background: linear-gradient(90deg, transparent, var(--neutral-bg-1));
-    bottom: 0.75rem;
-    content: "";
-    pointer-events: none;
-    position: absolute;
-    right: 0;
-    top: 0;
-    width: 3rem;
-  }
-
-  .popular-carousel {
-    display: flex;
-    gap: 1rem;
-    margin-inline: -0.25rem;
-    overflow-x: auto;
-    padding: 0.25rem 3rem 1.25rem 0.25rem;
-    scroll-padding-inline: 0.25rem;
-    scroll-snap-type: x mandatory;
-    scrollbar-color: color-mix(in srgb, var(--accent-brand) 38%, var(--neutral-bg-4)) transparent;
-    scrollbar-width: thin;
-  }
-
-  .popular-carousel::-webkit-scrollbar {
-    height: 0.55rem;
-  }
-
-  .popular-carousel::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .popular-carousel::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--accent-brand) 38%, var(--neutral-bg-4));
-    border: 2px solid var(--neutral-bg-1);
-    border-radius: 9999px;
-  }
-
-  .popular-carousel::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--accent-brand) 55%, var(--neutral-bg-4));
-  }
-
-  .popular-carousel:focus-visible {
-    border-radius: 1rem;
-  }
-
-  .popular-card-wrapper {
-    display: flex;
-    flex: 0 0 var(--popular-card-width);
-    max-width: var(--popular-card-width);
-    min-width: var(--popular-card-width);
-    scroll-snap-align: start;
-    width: var(--popular-card-width);
-  }
-
-  .popular-card-wrapper :global(.notebook-card) {
-    min-width: 0;
-    width: 100%;
-  }
-
-  .popular-card-wrapper :global(.notebook-card-description) {
-    min-height: 4.5rem;
   }
 
   .all-recipes-section {
@@ -377,6 +357,19 @@ jupyter notebook`}</code></pre>
   .icon-control:focus-visible::after {
     opacity: 1;
     transform: translate(-50%, 0);
+  }
+
+  /* Touch screens: the 32px icon controls take taps across a 44px band. The pills leave no room to grow sideways,
+     and the sort direction button's ::before is its accent bar, so that one keeps its 32px height. */
+  @media (pointer: coarse) {
+    .icon-control:not(.sort-direction-btn)::before {
+      content: "";
+      height: 2.75rem;
+      inset-inline: 0;
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+    }
   }
 
   .sort-controls {
@@ -521,62 +514,6 @@ jupyter notebook`}</code></pre>
 
   .notebooks-collection.list-view .notebook-card-wrapper {
     height: auto;
-  }
-
-  .notebooks-collection.list-view :global(.notebook-card) {
-    align-items: center;
-    flex-direction: row;
-    gap: 1.25rem;
-    padding: 0.95rem 1.1rem;
-  }
-
-  .notebooks-collection.list-view :global(.notebook-card-main) {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .notebooks-collection.list-view :global(.notebook-card-title) {
-    display: block;
-    font-size: 0.95rem;
-    line-height: 1.35;
-    margin-bottom: 0.35rem;
-    min-height: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .notebooks-collection.list-view :global(.notebook-card-description) {
-    display: none;
-  }
-
-  .notebooks-collection.list-view :global(.notebook-card-footer) {
-    align-items: center;
-    display: grid;
-    flex: 0 0 clamp(16rem, 34vw, 24rem);
-    gap: 0.75rem;
-    grid-template-columns: 6rem minmax(0, 1fr);
-    margin-top: 0;
-    min-width: 0;
-  }
-
-  .notebooks-collection.list-view :global(.notebook-card-authors) {
-    display: none;
-  }
-
-  .notebooks-collection.list-view :global(.notebook-card-meta) {
-    display: block;
-    justify-self: start;
-  }
-
-  .notebooks-collection.list-view :global(.notebook-tags-row) {
-    justify-self: end;
-    margin-top: 0;
-    max-width: 100%;
-  }
-
-  .notebooks-collection.list-view :global(.notebook-tags-row [data-tag-chip]:nth-of-type(n + 3)) {
-    display: none !important;
   }
 
   .tag-filter-bar {
@@ -885,10 +822,6 @@ jupyter notebook`}</code></pre>
   }
 
   @media (max-width: 767px) {
-    .popular-carousel-shell {
-      --popular-card-width: min(20rem, calc(100vw - 3.5rem));
-    }
-
     .tag-filter-menu {
       left: max(1rem, env(safe-area-inset-left));
       max-height: min(28rem, calc(100vh - 8rem));
@@ -899,18 +832,40 @@ jupyter notebook`}</code></pre>
     }
   }
 
+  /* On touch screens and phones, a tap outside the open menu only closes it. The scrim takes that tap so it never
+     opens the recipe card underneath, and on phones it dims the page behind the sheet. */
+  .tag-filter-scrim {
+    display: none;
+  }
+
+  @media (hover: none), (max-width: 767px) {
+    .tag-filter-scrim {
+      display: block;
+      inset: 0;
+      position: fixed;
+      z-index: 19;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .tag-filter-scrim {
+      background: color-mix(in srgb, #000000 32%, transparent);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .tag-filter-scrim {
+      background: transparent;
+    }
+  }
+
   @media (max-width: 639px) {
     .recipe-listings {
       gap: 2.25rem;
     }
 
-    .popular-section-header,
     .recipes-heading-row {
       align-items: center;
-      flex-direction: column;
-    }
-
-    .recipes-heading-row {
       flex-direction: row;
       gap: 0.375rem;
     }
@@ -996,45 +951,12 @@ jupyter notebook`}</code></pre>
       padding: 0 0.225rem;
       position: static;
     }
-
-    .notebooks-collection.list-view :global(.notebook-card) {
-      align-items: flex-start;
-      flex-wrap: wrap;
-      gap: 0.75rem 1rem;
-    }
-
-    .notebooks-collection.list-view :global(.notebook-card-main) {
-      flex-basis: 100%;
-    }
-
-    .notebooks-collection.list-view :global(.notebook-card-title) {
-      display: -webkit-box;
-      overflow: hidden;
-      text-overflow: clip;
-      white-space: normal;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-    }
-
-    .notebooks-collection.list-view :global(.notebook-card-footer) {
-      flex: 1 1 100%;
-      grid-template-columns: auto minmax(0, 1fr);
-      width: 100%;
-    }
   }
 
   .notebook-card-wrapper {
     transition: opacity 0.2s ease, transform 0.2s ease;
   }
   .notebook-card-wrapper.hidden {
-    display: none;
-  }
-
-  :global(.high-contrast) .popular-section {
-    border-color: var(--hc-border) !important;
-  }
-
-  :global(.high-contrast) .popular-carousel-shell::after {
     display: none;
   }
 
@@ -1190,6 +1112,366 @@ jupyter notebook`}</code></pre>
   }
 </style>
 
+<style is:global>
+  /* One grid holds the featured carousel and the catalog. The featured section stays a labelled region but lays its rows
+     on the grid through subgrid, so the legend, a child of the grid itself, can end the tab row; on touch screens its
+     sticky range is then the whole grid, and it stays pinned through both the carousel and the catalog. Row 2 is empty
+     unless the legend needs a line of its own. */
+  .fp-browse {
+    column-gap: 1rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .fp-browse > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .fp-section {
+    display: grid;
+    grid-row: 1 / span 3;
+    grid-template-columns: subgrid;
+    grid-template-rows: subgrid;
+  }
+
+  .fp-section > :is(.fp-tabs, .fp-section-title) {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+  }
+
+  .fp-section > .fp-panels {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  .fp-browse > .fp-legend {
+    align-self: center;
+    display: flex;
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: flex-end;
+  }
+
+  /* Both panels share one cell, so the taller sets the height and switching tabs never moves the catalog. */
+  .fp-panels {
+    border-bottom: 1px solid var(--neutral-bg-4);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 2rem;
+    padding-bottom: 2rem;
+  }
+
+  .high-contrast .fp-panels {
+    border-color: var(--hc-border);
+  }
+
+  /* Too narrow for both, the legend takes its own line, right-aligned under the tabs or the heading. */
+  @media (max-width: 34rem) {
+    .fp-browse > .fp-legend {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      padding-top: 0.5rem;
+    }
+  }
+
+  /* Touch has no tooltips, so the legend is a solid strip on its own line that pins under the header while the carousel
+     and the catalog scroll beneath it, gaining a hairline only while pinned. Its margins let it sit flush under the tabs
+     or heading at rest and overlap the empty top padding of the carousel below. */
+  @media (hover: none) {
+    .fp-browse > .fp-legend {
+      align-self: start;
+      background: var(--neutral-bg-1);
+      border-bottom: 1px solid transparent;
+      grid-column: 1 / -1;
+      grid-row: 2;
+      margin: 0 0 -1rem;
+      padding: 0.5rem 0;
+      position: sticky;
+      top: var(--legend-top, 0px);
+      transition: border-color 0.15s;
+      z-index: 15;
+    }
+
+    /* The shared border token nearly vanishes against the strip, so the hairline mixes the secondary text colour into
+       the surface instead: about #dfdfdf in light and #3b3b3b in dark. */
+    .fp-browse > .fp-legend[data-stuck] {
+      border-bottom-color: color-mix(in srgb, var(--neutral-fg-2) 20%, var(--neutral-bg-1));
+    }
+
+    .high-contrast .fp-browse > .fp-legend {
+      background: var(--hc-bg);
+    }
+
+    .high-contrast .fp-browse > .fp-legend[data-stuck] {
+      border-bottom-color: var(--hc-border);
+    }
+  }
+
+  .fp-tabs {
+    background: var(--neutral-bg-3);
+    border: 1px solid var(--neutral-bg-4);
+    border-radius: 0.5rem;
+    display: inline-flex;
+    gap: 0.25rem;
+    max-width: 100%;
+    padding: 2px;
+  }
+
+  .fp-tab {
+    border-radius: 0.375rem;
+    color: var(--neutral-fg-2);
+    cursor: pointer;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.5rem;
+    min-height: 2.5rem;
+    padding: 0.5rem 0.75rem;
+    white-space: nowrap;
+  }
+
+  .fp-tab:hover {
+    color: var(--neutral-fg-1);
+  }
+
+  .fp-tab[aria-selected="true"] {
+    background: var(--neutral-bg-1);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+    color: var(--neutral-fg-1);
+    font-weight: 600;
+  }
+
+  .dark .fp-tab[aria-selected="true"] {
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  }
+
+  .fp-tab:focus-visible {
+    outline: 2px solid var(--accent-brand);
+    outline-offset: 2px;
+  }
+
+  .fp-tab-panel {
+    display: flex;
+    flex-direction: column;
+    grid-area: 1 / 1;
+    min-width: 0;
+  }
+
+  .fp-tab-panel[data-inactive] {
+    visibility: hidden;
+  }
+
+  .fp-empty {
+    align-items: center;
+    border: 1px solid var(--neutral-bg-4);
+    border-radius: 0.75rem;
+    color: var(--neutral-fg-2);
+    display: flex;
+    flex: 1;
+    font-size: 0.9375rem;
+    justify-content: center;
+    line-height: 1.5;
+    margin: 1.25rem 0;
+    padding: 1.5rem;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .dark .fp-empty {
+    border-color: #2e2e2e;
+  }
+
+  .high-contrast .fp-tabs {
+    background: var(--hc-bg);
+    border-color: var(--hc-border);
+  }
+
+  .high-contrast .fp-tab {
+    color: var(--hc-text);
+  }
+
+  .high-contrast .fp-tab[aria-selected="true"] {
+    background: var(--hc-text);
+    box-shadow: none;
+    color: var(--hc-bg);
+  }
+
+  .high-contrast :is(.fp-tab, .fp-carousel):focus-visible {
+    outline-color: var(--hc-accent);
+  }
+
+  .high-contrast .fp-empty {
+    border-color: var(--hc-border);
+    color: var(--hc-text);
+  }
+
+  @media (forced-colors: active) {
+    .fp-tabs {
+      background: Canvas;
+      border-color: ButtonText;
+    }
+
+    .fp-tab {
+      color: ButtonText;
+    }
+
+    .fp-tab[aria-selected="true"] {
+      background: Highlight;
+      color: HighlightText;
+      forced-color-adjust: none;
+    }
+
+    .fp-tab:focus-visible {
+      outline-color: Highlight;
+    }
+  }
+
+  .fp-all-title {
+    align-items: center;
+    display: flex;
+    font-size: 1.5rem;
+    font-weight: 600;
+    gap: 0.5rem;
+    line-height: 2rem;
+  }
+
+  .fp-carousel-shell {
+    --fp-card-width: 22rem;
+    position: relative;
+  }
+
+  /* The track overhangs the shell by its .25rem focus-ring margin, so the fade does too; otherwise 4px of card shows
+     past it. */
+  .fp-carousel-shell::after {
+    background: linear-gradient(90deg, transparent, var(--neutral-bg-1));
+    bottom: 0.75rem;
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    right: -0.25rem;
+    top: 0;
+    width: 3rem;
+  }
+
+  .high-contrast .fp-carousel-shell::after {
+    display: none;
+  }
+
+  /* A scrolling track clips vertically too, so the gap under the tabs lives in the track's top padding: it is headroom
+     for New's tooltip, which opens above the mark. */
+  .fp-carousel {
+    display: flex;
+    gap: 1rem;
+    margin-inline: -0.25rem;
+    overflow-x: auto;
+    padding: 1.25rem 3rem 1.25rem 0.25rem;
+    scroll-padding-inline: 0.25rem;
+    scroll-snap-type: x mandatory;
+    scrollbar-color: color-mix(in srgb, var(--accent-brand) 38%, var(--neutral-bg-4)) transparent;
+    scrollbar-width: thin;
+  }
+
+  .fp-carousel::-webkit-scrollbar {
+    height: 0.55rem;
+  }
+
+  .fp-carousel::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .fp-carousel::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--accent-brand) 38%, var(--neutral-bg-4));
+    border: 2px solid var(--neutral-bg-1);
+    border-radius: 9999px;
+  }
+
+  .fp-carousel::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--accent-brand) 55%, var(--neutral-bg-4));
+  }
+
+  .fp-carousel:focus-visible {
+    border-radius: 1rem;
+    outline: 2px solid var(--accent-brand);
+    outline-offset: 2px;
+  }
+
+  .fp-card-wrapper {
+    display: flex;
+    flex: 0 0 var(--fp-card-width);
+    max-width: var(--fp-card-width);
+    min-width: var(--fp-card-width);
+    scroll-snap-align: start;
+    width: var(--fp-card-width);
+  }
+
+  .fp-card-wrapper .notebook-card {
+    min-width: 0;
+    width: 100%;
+  }
+
+  @media (max-width: 767px) {
+    .fp-carousel-shell {
+      --fp-card-width: min(20rem, calc(100vw - 3.5rem));
+    }
+  }
+
+  /* A key, not a sentence: the shared window labels the group, then each icon sits before its own label, drawn as on the
+     card: New in the 20px box the card mark uses and Updated at the pill's 14px. */
+  .freshness-legend {
+    align-items: center;
+    align-self: center;
+    color: var(--neutral-fg-1);
+    display: inline-flex;
+    flex: none;
+    font-size: 0.75rem;
+    gap: 0.75rem;
+    line-height: 1.25;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+
+  .freshness-legend .legend-window {
+    margin-inline-end: -0.25rem;
+  }
+
+  .freshness-legend .legend-key {
+    align-items: center;
+    display: inline-flex;
+    gap: 0.25rem;
+  }
+
+  .freshness-legend [data-legend] {
+    color: var(--accent-brand);
+    display: inline-flex;
+  }
+
+  .freshness-legend svg {
+    fill: currentColor;
+    flex: none;
+  }
+
+  .freshness-legend [data-legend="new"] svg {
+    height: 1.25rem;
+    width: 1.25rem;
+  }
+
+  .freshness-legend [data-legend="updated"] svg {
+    height: 0.875rem;
+    width: 0.875rem;
+  }
+
+  .high-contrast :is(.freshness-legend, .freshness-legend [data-legend]) {
+    color: var(--hc-text);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fp-browse > .fp-legend {
+      transition: none;
+    }
+  }
+</style>
+
 <script>
   import { trackEvent } from "@/lib/telemetry";
 
@@ -1225,6 +1507,11 @@ jupyter notebook`}</code></pre>
         localStorage.setItem(recipeViewStorageKey, view);
         trackEvent("RecipeViewToggle", { view });
       }
+
+      // List rows hide the byline, so the card's name drops it too.
+      collection.querySelectorAll<HTMLElement>("[data-name-base]").forEach((name) => {
+        name.textContent = (name.dataset.nameBase ?? "") + (view === "grid" ? (name.dataset.nameBy ?? "") : "");
+      });
 
       refitNotebookCards();
     }
@@ -1460,6 +1747,29 @@ jupyter notebook`}</code></pre>
     }
 
     if (dropdown) {
+      const menu = dropdown.querySelector<HTMLElement>(".tag-filter-menu");
+      const trigger = dropdown.querySelector<HTMLElement>("summary");
+      const siteHeader = document.querySelector<HTMLElement>("header.site-header");
+
+      dropdown.querySelector("[data-tag-scrim]")?.addEventListener("click", () => {
+        dropdown.open = false;
+      });
+
+      // From 768px the menu opens below its trigger, which can land past the bottom of a laptop or tablet screen.
+      // Scroll just far enough to show it, without pushing the trigger under the sticky header.
+      dropdown.addEventListener("toggle", () => {
+        if (!dropdown.open || !menu || !trigger || getComputedStyle(menu).position === "fixed") return;
+        const overflow = menu.getBoundingClientRect().bottom + 16 - window.innerHeight;
+        const room = trigger.getBoundingClientRect().top - (siteHeader?.getBoundingClientRect().bottom ?? 0) - 16;
+        const distance = Math.min(overflow, room);
+        if (distance > 0) {
+          window.scrollBy({
+            top: distance,
+            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+          });
+        }
+      });
+
       document.addEventListener("click", (event) => {
         const target = event.target;
         if (target instanceof Node && dropdown.open && !dropdown.contains(target)) {
@@ -1487,10 +1797,81 @@ jupyter notebook`}</code></pre>
     }
   }
 
+  // Popular is selected on every load. Arrow keys, Home and End move between the tabs, and Tab moves into the selected
+  // carousel. Both panels share one grid cell, so switching never moves the catalog.
+  function initDiscoveryTabs() {
+    const tabs = [...document.querySelectorAll<HTMLButtonElement>(".fp-tabs [role='tab']")];
+    if (!tabs.length || tabs[0].dataset.tabsInitialized === "true") return;
+    tabs[0].dataset.tabsInitialized = "true";
+
+    function select(tab: HTMLButtonElement, focus = false) {
+      tabs.forEach((candidate) => {
+        const selected = candidate === tab;
+        candidate.setAttribute("aria-selected", String(selected));
+        candidate.tabIndex = selected ? 0 : -1;
+        document.getElementById(candidate.getAttribute("aria-controls") ?? "")?.toggleAttribute("data-inactive", !selected);
+      });
+      if (focus) tab.focus();
+      refitNotebookCards();
+    }
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => select(tab));
+      tab.addEventListener("keydown", (event) => {
+        let next: number;
+        if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        select(tabs[next], true);
+      });
+    });
+  }
+
+  // Touch screens have no tooltips, so there the legend is a strip that pins under the sticky site header. It gains a
+  // hairline once it leaves its resting place flush under the tabs or heading, which is when it starts covering cards.
+  function initLegendStrip() {
+    const strip = document.querySelector<HTMLElement>(".fp-browse > .fp-legend");
+    const anchor = document.querySelector<HTMLElement>(".fp-section > :is(.fp-tabs, .fp-section-title)");
+    const header = document.querySelector<HTMLElement>("header.site-header");
+    if (!strip || !anchor || strip.dataset.stripInitialized === "true") return;
+    strip.dataset.stripInitialized = "true";
+    const touch = matchMedia("(hover: none)");
+
+    const sync = () => {
+      document.documentElement.style.setProperty("--legend-top", `${header?.getBoundingClientRect().height ?? 0}px`);
+      strip.toggleAttribute(
+        "data-stuck",
+        touch.matches && strip.getBoundingClientRect().top - anchor.getBoundingClientRect().bottom > 0.5,
+      );
+    };
+
+    let frame = 0;
+    const queue = () => {
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          sync();
+        });
+      }
+    };
+    addEventListener("scroll", queue, { passive: true });
+    addEventListener("resize", queue);
+    touch.addEventListener("change", queue);
+    if (header && "ResizeObserver" in window) new ResizeObserver(queue).observe(header);
+    sync();
+  }
+
   initRecipeViewToggle();
   initRecipeSorting();
   initTagFilter();
+  initDiscoveryTabs();
+  initLegendStrip();
   document.addEventListener("astro:after-swap", initRecipeViewToggle);
   document.addEventListener("astro:after-swap", initRecipeSorting);
   document.addEventListener("astro:after-swap", initTagFilter);
+  document.addEventListener("astro:after-swap", initDiscoveryTabs);
+  document.addEventListener("astro:after-swap", initLegendStrip);
 </script>

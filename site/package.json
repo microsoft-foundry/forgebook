@@ -7,9 +7,10 @@
     "start": "astro dev",
     "build": "astro check && astro build && npx pagefind --site dist",
     "preview": "astro preview",
+    "recipe:image": "node scripts/recipe-image.mjs",
     "astro": "astro",
     "test": "playwright test",
-    "test:unit": "node --test tests/notebook-renderer.test.mjs",
+    "test:unit": "node --test tests/*.test.mjs",
     "test:a11y": "playwright test tests/accessibility.spec.ts --project=desktop",
     "test:ui": "playwright test --ui",
     "test:headed": "playwright test --headed"
@@ -31,6 +32,7 @@
     "mermaid": "^11.17.2",
     "notebookjs": "^0.8.3",
     "prismjs": "^1.30.0",
+    "sharp": "^0.35.4",
     "typescript": "^6.0.3",
     "web-vitals": "^6.2.1",
     "yaml": "^2.9.1"

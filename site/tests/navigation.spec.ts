@@ -47,10 +47,14 @@ test.describe("Site Navigation", () => {
   test("popular recipes render as a single-row capped carousel", async ({ page }) => {
     await page.goto(HOME);
 
-    const popular = page.getByRole("region", { name: "Popular" });
+    const featured = page.getByRole("region", { name: "Featured recipes" });
+    await expect(featured).toBeVisible();
+    await expect(featured.getByRole("tab", { name: "Popular" })).toHaveAttribute("aria-selected", "true");
+
+    const popular = featured.getByRole("tabpanel", { name: "Popular" });
     await expect(popular).toBeVisible();
 
-    const cards = popular.locator(".popular-card-wrapper");
+    const cards = popular.locator(".fp-card-wrapper");
     const cardCount = await cards.count();
     expect(cardCount).toBeGreaterThan(0);
     expect(cardCount).toBeLessThanOrEqual(6);
@@ -96,9 +100,115 @@ test.describe("Site Navigation", () => {
     await expect(page).toHaveURL(new RegExp(`#tag=${filteredTag}`));
     await expect(page.locator("#recipe-count")).toHaveText(`(${matchingRecipeCount})`);
 
+    // Touch screens and phones put a scrim over the page while the menu is open, so close it first.
+    await page.keyboard.press("Escape");
+    await expect(catalog.locator(".tag-filter-menu")).toBeHidden();
+
     await catalog.getByRole("button", { name: "Clear tag filters" }).click();
     await expect(page.locator("#recipe-count")).toHaveText(`(${recipeCount})`);
     await expect(catalog.getByRole("button", { name: "Clear tag filters" })).toBeHidden();
+  });
+
+  test("tapping outside the open tag menu on a touch screen closes it without opening a recipe", async ({
+    page,
+    hasTouch,
+  }) => {
+    test.skip(!hasTouch, "A mouse click outside the menu keeps its normal behaviour.");
+    await page.goto(HOME);
+
+    const catalog = page.getByRole("region", { name: /All/ });
+    const menu = catalog.locator(".tag-filter-menu");
+    await catalog.locator("summary[aria-label='Filter tags']").click();
+    await expect(menu).toBeVisible();
+
+    // A point on a recipe card link that the menu and the sticky header leave uncovered.
+    const point = await page.evaluate(() => {
+      const menuRect = document.querySelector(".tag-filter-menu")!.getBoundingClientRect();
+      const headerBottom = document.querySelector("header.site-header")!.getBoundingClientRect().bottom;
+      for (const link of document.querySelectorAll<HTMLElement>("#notebooks-grid .notebook-card-wrapper a[href]")) {
+        const r = link.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        for (let y = Math.max(r.top, headerBottom) + 4; y < Math.min(r.bottom, innerHeight) - 4; y += 8) {
+          const inMenu = x >= menuRect.left && x <= menuRect.right && y >= menuRect.top && y <= menuRect.bottom;
+          if (!inMenu) return { x, y };
+        }
+      }
+      return null;
+    });
+    expect(point).not.toBeNull();
+
+    await page.touchscreen.tap(point!.x, point!.y);
+    await expect(menu).toBeHidden();
+    const navigated = await page.waitForURL(/\/notebook\//, { timeout: 1500 }).then(
+      () => true,
+      () => false,
+    );
+    expect(navigated).toBe(false);
+  });
+
+  test("the tag menu opens fully on screen on a short laptop display", async ({ page, isMobile }) => {
+    test.skip(isMobile, "Phones and tablets keep their device viewport.");
+    await page.setViewportSize({ width: 1366, height: 640 });
+    await page.goto(HOME);
+
+    const catalog = page.getByRole("region", { name: /All/ });
+    const trigger = catalog.locator("summary[aria-label='Filter tags']");
+    const menu = catalog.locator(".tag-filter-menu");
+    await trigger.click();
+    await expect(menu).toBeVisible();
+
+    await expect
+      .poll(() => menu.evaluate((el) => Math.round(el.getBoundingClientRect().bottom) <= window.innerHeight))
+      .toBe(true);
+    const headerBottom = await page.locator("header.site-header").evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(await trigger.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(headerBottom);
+  });
+
+  test("recipe pages do not scroll sideways at tablet landscape width", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto(sitePath("/notebook/mai-transcribe-2/"));
+    await page.evaluate(() => document.fonts.ready);
+
+    const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(scrollWidth).toBe(clientWidth);
+  });
+
+  test("header icon buttons take taps across a 44px band on touch screens", async ({ page, hasTouch }) => {
+    test.skip(!hasTouch, "Mouse layouts keep the compact hit areas.");
+    await page.goto(HOME);
+
+    const reachable = await page.evaluate(() =>
+      ["#search-button", "#theme-toggle", "a[aria-label='RSS Feed']"].map((selector) => {
+        const button = document.querySelector(selector)!;
+        const r = button.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        return [y - 21, y + 21].every((probe) => button.contains(document.elementFromPoint(x, probe)));
+      }),
+    );
+    expect(reachable).toEqual([true, true, true]);
+  });
+
+  test("the search shortcut hint names the platform's modifier and is hidden on touch screens", async ({
+    page,
+    hasTouch,
+  }) => {
+    await page.goto(HOME);
+    const hint = page.locator(".search-shortcut");
+
+    if (hasTouch) {
+      await expect(hint).toBeHidden();
+      return;
+    }
+
+    const apple = await page.evaluate(() => {
+      const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+      return /mac|iphone|ipad|ipod/i.test(nav.userAgentData?.platform || nav.platform || "");
+    });
+    await expect(hint).toHaveText(apple ? "⌘K" : "CtrlK");
   });
 
   test("homepage avoids page-level horizontal overflow", async ({ page }) => {
@@ -142,5 +252,10 @@ test.describe("Site Navigation", () => {
     await expect(footer.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "https://privacy.microsoft.com/privacystatement");
     await expect(footer.getByRole("link", { name: "Terms of Use" })).toHaveAttribute("href", "https://www.microsoft.com/legal/terms-of-use");
     await expect(footer.getByRole("link", { name: "Trademarks" })).toHaveAttribute("href", "https://www.microsoft.com/legal/intellectualproperty/trademarks");
+
+    const heights = await footer.getByRole("link").evaluateAll((links) =>
+      links.map((link) => link.getBoundingClientRect().height),
+    );
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(24);
   });
 });
