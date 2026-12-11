@@ -3,13 +3,11 @@ import { sitePath } from "./site-path";
 
 const FEED = sitePath("/rss.xml");
 
+const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+// One pass, so a decoded "&" never starts another entity ("&amp;lt;" stays "&lt;").
 function decodeXml(value: string): string {
-  return value
-    .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'");
+  return value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => XML_ENTITIES[name]);
 }
 
 test("RSS links carry attribution while item GUIDs stay stable", async ({ request }) => {
