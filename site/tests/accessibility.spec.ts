@@ -38,6 +38,20 @@ test.describe("Accessibility", () => {
     await expect(dialog).toBeHidden();
   });
 
+  test("dark theme muted text passes automated WCAG checks", async ({ page }) => {
+    await page.goto(sitePath("/"));
+    await page.evaluate(() => localStorage.setItem("theme", "dark"));
+    await page.reload();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+
+    await expectNoAccessibilityViolations(page);
+
+    await page.getByRole("button", { name: "Search notebooks" }).click();
+    await expect(page.getByRole("dialog", { name: "Search notebooks" })).toBeVisible();
+
+    await expectNoAccessibilityViolations(page);
+  });
+
   test("high contrast mode preserves a visible keyboard focus indicator", async ({ page }) => {
     await page.goto(sitePath("/"));
     await page.evaluate(() => localStorage.setItem("theme", "high-contrast"));

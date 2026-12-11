@@ -81,7 +81,7 @@
   --neutral-bg-4: #0a0a0a;      /* Borders, dividers */
   --neutral-fg-1: #ffffff;      /* Primary text */
   --neutral-fg-2: #adadad;      /* Secondary text */
-  --neutral-fg-3: #737373;      /* Tertiary/disabled text */
+  --neutral-fg-3: #8f8f8f;      /* Tertiary text: at least 4.5:1 on bg-1 to bg-3, a clear step below fg-2 */
   --accent-brand: #7b7fd1;      /* Fluent brand purple - rest */
   --accent-brand-hover: #8a8dd9; /* Fluent brand purple - hover */
   --accent-brand-pressed: #9a9de0; /* Fluent brand purple - pressed */
