@@ -3,6 +3,8 @@ import { sitePath } from "./site-path";
 
 const HOME = sitePath("/");
 const CARD_NAME = /^.+?(, new)?, (published|updated|revised) \d{4}-\d{2}-\d{2}\.( By .+\.)?$/;
+// A recipe added in a preview has no history on the pinned base, so its card has no date or status.
+const UNDATED_CARD_NAME = /^(?!.*, (new|published|updated|revised)\b).+\.( By .+\.)?$/;
 
 // Freshness depends on the build date, so each test reads which module state this build rendered.
 const touchScreen = (page: Page) => page.evaluate(() => matchMedia("(hover: none)").matches);
@@ -193,12 +195,13 @@ test.describe("Recipe freshness on the homepage", () => {
         links.map((link) => ({
           name: document.getElementById(link.getAttribute("aria-labelledby") ?? "")?.textContent ?? "",
           status: (link.querySelector("[data-status]") as HTMLElement | null)?.dataset.status ?? null,
+          dated: link.querySelector("time") !== null,
         })),
       );
 
     const grid = await names();
     for (const card of grid) {
-      expect(card.name).toMatch(CARD_NAME);
+      expect(card.name).toMatch(card.dated ? CARD_NAME : UNDATED_CARD_NAME);
       expect(card.name).toContain(" By ");
       expect(card.name.includes(", new,")).toBe(card.status === "new");
       if (card.status === "updated") expect(card.name).toContain(", updated ");
