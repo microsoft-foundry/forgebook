@@ -47,10 +47,14 @@ test.describe("Site Navigation", () => {
   test("popular recipes render as a single-row capped carousel", async ({ page }) => {
     await page.goto(HOME);
 
-    const popular = page.getByRole("region", { name: "Popular" });
+    const featured = page.getByRole("region", { name: "Featured recipes" });
+    await expect(featured).toBeVisible();
+    await expect(featured.getByRole("tab", { name: "Popular" })).toHaveAttribute("aria-selected", "true");
+
+    const popular = featured.getByRole("tabpanel", { name: "Popular" });
     await expect(popular).toBeVisible();
 
-    const cards = popular.locator(".popular-card-wrapper");
+    const cards = popular.locator(".fp-card-wrapper");
     const cardCount = await cards.count();
     expect(cardCount).toBeGreaterThan(0);
     expect(cardCount).toBeLessThanOrEqual(6);

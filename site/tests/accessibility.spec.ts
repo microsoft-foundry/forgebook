@@ -17,6 +17,12 @@ test.describe("Accessibility", () => {
     await expectNoAccessibilityViolations(page);
   });
 
+  test("homepage headings descend one level at a time", async ({ page }) => {
+    await page.goto(sitePath("/"));
+    const results = await new AxeBuilder({ page }).withRules(["heading-order"]).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
   test("recipe page passes automated WCAG checks", async ({ page }) => {
     await page.goto(sitePath("/notebook/foundry-agent-part-1/"));
     await expect(page.getByRole("heading", { name: "Create Your First Agent (Part 1)", level: 1 })).toBeVisible();

@@ -1,0 +1,14 @@
+---
+import { NEW_ICON_PATH, UPDATED_ICON_PATH } from "@/lib/freshness";
+---
+
+<p class="freshness-legend">
+  <span class="sr-only">New or updated in the last 30 days</span>
+  <span class="legend-window" aria-hidden="true">Last 30 days:</span>
+  <span class="legend-key" aria-hidden="true">
+    <span data-legend="new"><svg viewBox="0 0 16 16" focusable="false"><path d={NEW_ICON_PATH} /></svg></span>New
+  </span>
+  <span class="legend-key" aria-hidden="true">
+    <span data-legend="updated"><svg viewBox="0 0 16 16" focusable="false"><path d={UPDATED_ICON_PATH} /></svg></span>Updated
+  </span>
+</p>
