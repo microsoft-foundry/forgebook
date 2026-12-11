@@ -27,7 +27,7 @@ let publishedSlugs = dynamic(${JSON.stringify(publishedSlugs)});
 pageViews
 | where timestamp >= datetime(${since})
 | where isempty(operation_SyntheticSource)
-| where client_Browser !matches regex @"(?i)(bot|crawler|spider|headless|indexer)"
+| where not(client_Browser matches regex @"(?i)(bot|crawler|spider|headless|indexer)")
 | extend parsedUrl = parse_url(tostring(url))
 | extend host = tolower(tostring(parsedUrl.Host)), path = tostring(parsedUrl.Path)
 | where host == "${escapeKustoString(host.toLowerCase())}"

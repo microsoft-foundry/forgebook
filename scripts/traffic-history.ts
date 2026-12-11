@@ -2,8 +2,8 @@
  * Persist privacy-preserving monthly traffic aggregates beyond App Insights'
  * 90-day retention window. Never stores raw referrers, queries, IPs, or UAs.
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DefaultAzureCredential } from "@azure/identity";
 import { LogsQueryClient } from "@azure/monitor-query-logs";
@@ -37,6 +37,11 @@ const HOST = (process.env.POPULAR_HOST || "microsoft-foundry.github.io").toLower
 const BASE_PATH = (process.env.POPULAR_BASE_PATH || "/forgebook").replace(/\/+$/, "");
 const OUTPUT_PATH = resolve(import.meta.dirname ?? ".", "../analytics/traffic-history.json");
 const RETENTION_DAYS = 90;
+
+// Every value referralSource() below can return.
+const TRAFFIC_SOURCES = new Set([
+  "ai-assistant", "search", "microsoft-docs", "m365", "github", "social", "internal", "direct", "other",
+]);
 
 const sourceClassification = `
 let referralSource = (ref:string, url:string) {
@@ -79,7 +84,7 @@ function validRow(row: QueryRow): TrafficHistoryRow {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month)) {
     throw new Error(`Invalid traffic-history month: ${row.month}`);
   }
-  if (!/^[a-z-]+$/.test(row.source)) {
+  if (!TRAFFIC_SOURCES.has(row.source)) {
     throw new Error(`Invalid traffic-history source: ${row.source}`);
   }
   if (!["human", "ai-referral", "crawler", "synthetic"].includes(row.classification)) {
@@ -95,12 +100,19 @@ function validRow(row: QueryRow): TrafficHistoryRow {
   return row;
 }
 
+// The 90-day window usually starts partway through a month, so the oldest month it returns is incomplete. Only months
+// that begin inside the window are refreshed; earlier months keep their archived totals.
+function startsInWindow(month: string, windowStart: Date): boolean {
+  return Date.parse(`${month}-01T00:00:00.000Z`) >= windowStart.getTime();
+}
+
 export function mergeTrafficHistory(
   existing: TrafficHistory | null,
   incomingRows: QueryRow[],
   updatedAt: string,
+  windowStart: Date,
 ): TrafficHistory {
-  const rows = incomingRows.map(validRow);
+  const rows = incomingRows.map(validRow).filter(({ month }) => startsInWindow(month, windowStart));
   const refreshedMonths = new Set(rows.map(({ month }) => month));
   const months = { ...(existing?.months ?? {}) };
 
@@ -142,6 +154,8 @@ async function main(): Promise<void> {
   if (result.status !== "Success") {
     throw new Error(`App Insights query failed: ${JSON.stringify(result.error)}`);
   }
+  // Taken after the query returns, so it is never earlier than the server's ago(90d).
+  const windowStart = new Date(Date.now() - RETENTION_DAYS * 86_400_000);
 
   const rows = (result.tables[0]?.rows ?? []).map((row): QueryRow => ({
     month: String(row[0]),
@@ -155,12 +169,15 @@ async function main(): Promise<void> {
     readExistingHistory(),
     rows,
     new Date().toISOString(),
+    windowStart,
   );
+  mkdirSync(dirname(OUTPUT_PATH), { recursive: true });
   const temporaryPath = `${OUTPUT_PATH}.tmp`;
   writeFileSync(temporaryPath, `${JSON.stringify(history, null, 2)}\n`, "utf8");
   renameSync(temporaryPath, OUTPUT_PATH);
+  const refreshed = new Set(rows.filter(({ month }) => startsInWindow(month, windowStart)).map(({ month }) => month));
   console.log(
-    `[traffic-history] Refreshed ${new Set(rows.map(({ month }) => month)).size} month(s), ` +
+    `[traffic-history] Refreshed ${refreshed.size} month(s), ` +
     `preserving ${Object.keys(history.months).length} months in ${OUTPUT_PATH}.`,
   );
 }

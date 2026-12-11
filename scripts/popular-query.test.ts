@@ -14,7 +14,7 @@ const options = {
 test("Popular query excludes SDK-tagged synthetic and known crawler traffic", () => {
   const query = buildPopularQuery(options);
   assert.match(query, /\| where isempty\(operation_SyntheticSource\)/);
-  assert.match(query, /\| where client_Browser !matches regex @".*bot\|crawler\|spider\|headless\|indexer/);
+  assert.match(query, /\| where not\(client_Browser matches regex @".*bot\|crawler\|spider\|headless\|indexer.*"\)/);
   assert.match(query, /host == "microsoft-foundry\.github\.io"/);
   assert.match(query, /recipe-one/);
 });
