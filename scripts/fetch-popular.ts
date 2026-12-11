@@ -23,6 +23,7 @@ import { resolve, dirname } from "node:path";
 import { DefaultAzureCredential } from "@azure/identity";
 import { LogsQueryClient } from "@azure/monitor-query-logs";
 import yaml from "yaml";
+import { buildPopularQuery } from "./popular-query.js";
 
 interface PopularEntry {
   slug: string;
@@ -49,22 +50,14 @@ const REGISTRY_PATH = resolve(import.meta.dirname ?? ".", "../registry.yaml");
 
 const registry = yaml.parse(readFileSync(REGISTRY_PATH, "utf-8")) as RegistryEntry[];
 const publishedSlugs = registry.map(({ slug }) => slug);
-const kustoSlugs = JSON.stringify(publishedSlugs);
-const recipePathPattern = `^${BASE_PATH.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/notebook/([^/]+)/?$`;
-const query = `
-let publishedSlugs = dynamic(${kustoSlugs});
-pageViews
-| where timestamp >= datetime(${SINCE})
-| extend parsedUrl = parse_url(tostring(url))
-| extend host = tolower(tostring(parsedUrl.Host)), path = tostring(parsedUrl.Path)
-| where host == "${HOST.toLowerCase()}"
-| extend slug = extract(@"${recipePathPattern}", 1, path)
-| where isnotempty(slug) and slug in (publishedSlugs)
-| summarize sinceLaunchViews = count(), recentViews = countif(timestamp > ago(${DAYS}d)) by slug
-| where recentViews > 0
-| order by recentViews desc, sinceLaunchViews desc, slug asc
-| take ${LIMIT}
-`;
+const query = buildPopularQuery({
+  publishedSlugs,
+  since: SINCE,
+  days: DAYS,
+  limit: LIMIT,
+  host: HOST,
+  basePath: BASE_PATH,
+});
 
 async function main(): Promise<void> {
   if (!RESOURCE_ID) {

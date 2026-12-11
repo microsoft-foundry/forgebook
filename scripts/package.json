@@ -6,7 +6,8 @@
     "validate": "tsx validate-registry.ts",
     "test:preview-auth": "node --test preview-auth.test.mjs",
     "test:cookbook-review": "node --test cookbook-review/lib.test.mjs cookbook-review/local.test.mjs",
-    "test:deploy-workflow": "node --test deploy-workflow.test.mjs"
+    "test:deploy-workflow": "node --test deploy-workflow.test.mjs",
+    "test:traffic": "tsx --test popular-query.test.ts traffic-history.test.ts traffic-workflow.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
