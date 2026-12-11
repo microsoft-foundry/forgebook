@@ -111,3 +111,25 @@ test("sanitizes executable attributes from ordinary notebook HTML", () => {
 
   assert.doesNotMatch(html, /onerror|<script/i);
 });
+
+test("wraps each table in a scroll container named by its caption or column headers", () => {
+  const html = render([
+    "| Symptom | Likely cause | Fix |",
+    "| --- | --- | --- |",
+    "| 401 | Wrong key | Copy the key |",
+    "",
+    "<table><caption>Supported regions</caption><tr><th>Region</th></tr></table>",
+    "",
+    '<table><thead><tr><th></th><th>field_name</th><th>confidence</th></tr></thead><tbody><tr><td>0</td><td>total</td><td>0.86</td></tr></tbody></table>',
+  ].join("\n"));
+
+  const wrappers = [...JSDOM.fragment(html).querySelectorAll(".notebook-table")];
+  assert.deepEqual(wrappers.map((wrapper) => wrapper.firstElementChild?.tagName), ["TABLE", "TABLE", "TABLE"]);
+  assert.deepEqual(wrappers.map((wrapper) => wrapper.getAttribute("data-scroll-label")), [
+    "Table: Symptom, Likely cause, Fix",
+    "Supported regions",
+    "Table: field_name, confidence",
+  ]);
+  // Focusability and the region role are applied in the browser only while a table overflows.
+  assert.ok(wrappers.every((wrapper) => !wrapper.hasAttribute("tabindex") && !wrapper.hasAttribute("role")));
+});
