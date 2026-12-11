@@ -82,7 +82,7 @@ function tagColor(tag: string): string {
 
   <!-- Main content with TOC -->
   <div class="flex justify-center">
-    <article class="max-w-4xl w-full">
+    <article class="max-w-4xl w-full min-w-0">
       <!-- Notebook Content -->
       <section class="prose prose-slate dark:prose-invert max-w-none">
         <div class="notebook-content" set:html={renderedHtml} />
@@ -224,6 +224,17 @@ function tagColor(tag: string): string {
 
   .notebook-content .copy-btn {
     right: 0.5rem;
+  }
+
+  /* Touch screens: a 44px copy button. It stays inside the code block's
+     right padding, so it never covers code. */
+  @media (pointer: coarse) {
+    .notebook-content .copy-btn {
+      height: 2.75rem;
+      min-width: 2.75rem;
+      right: 0.25rem;
+      top: 0.25rem;
+    }
   }
 
   .notebook-content img {

@@ -327,6 +327,47 @@ img.emoji {
   }
 }
 
+/* Landscape phones: a slimmer sticky header leaves more of the short screen to the page. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .site-nav {
+    padding-block: 0.5rem;
+  }
+}
+
+/* Touch screens: compact icon buttons take taps across a 44px band. The band
+   grows vertically, since the phone header leaves only 4px between icons. */
+@media (pointer: coarse) {
+  .touch-target {
+    position: relative;
+  }
+
+  .touch-target::before {
+    content: "";
+    height: max(100%, 2.75rem);
+    inset-inline: -0.125rem;
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+}
+
+/* Footer links are at least 24px tall (WCAG 2.5.8) and 44px on touch screens. */
+.footer-links > a {
+  align-items: center;
+  display: inline-flex;
+  min-height: 1.5rem;
+}
+
+@media (pointer: coarse) {
+  .footer-links {
+    row-gap: 0;
+  }
+
+  .footer-links > a {
+    min-height: 2.75rem;
+  }
+}
+
 .high-contrast footer {
   border-color: var(--hc-border) !important;
 }

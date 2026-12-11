@@ -136,6 +136,7 @@ const homeSchema = buildHomeSchema({
                     <span class="sr-only">Filter tags</span>
                     <span class="tag-filter-summary-count" data-tag-summary></span>
                   </summary>
+                  <div class="tag-filter-scrim" data-tag-scrim aria-hidden="true"></div>
                   <div class="tag-filter-menu" role="group" aria-label="Filter by tag">
                     <div class="tag-filter-menu-header">
                       <div>
@@ -368,6 +369,19 @@ jupyter notebook`}</code></pre>
   .icon-control:focus-visible::after {
     opacity: 1;
     transform: translate(-50%, 0);
+  }
+
+  /* Touch screens: the 32px icon controls take taps across a 44px band. The pills leave no room to grow sideways,
+     and the sort direction button's ::before is its accent bar, so that one keeps its 32px height. */
+  @media (pointer: coarse) {
+    .icon-control:not(.sort-direction-btn)::before {
+      content: "";
+      height: 2.75rem;
+      inset-inline: 0;
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+    }
   }
 
   .sort-controls {
@@ -887,6 +901,33 @@ jupyter notebook`}</code></pre>
       right: max(1rem, env(safe-area-inset-right));
       top: calc(5.25rem + env(safe-area-inset-top));
       width: auto;
+    }
+  }
+
+  /* On touch screens and phones, a tap outside the open menu only closes it. The scrim takes that tap so it never
+     opens the recipe card underneath, and on phones it dims the page behind the sheet. */
+  .tag-filter-scrim {
+    display: none;
+  }
+
+  @media (hover: none), (max-width: 767px) {
+    .tag-filter-scrim {
+      display: block;
+      inset: 0;
+      position: fixed;
+      z-index: 19;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .tag-filter-scrim {
+      background: color-mix(in srgb, #000000 32%, transparent);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .tag-filter-scrim {
+      background: transparent;
     }
   }
 
@@ -1451,6 +1492,29 @@ jupyter notebook`}</code></pre>
     }
 
     if (dropdown) {
+      const menu = dropdown.querySelector<HTMLElement>(".tag-filter-menu");
+      const trigger = dropdown.querySelector<HTMLElement>("summary");
+      const siteHeader = document.querySelector<HTMLElement>("header.site-header");
+
+      dropdown.querySelector("[data-tag-scrim]")?.addEventListener("click", () => {
+        dropdown.open = false;
+      });
+
+      // From 768px the menu opens below its trigger, which can land past the bottom of a laptop or tablet screen.
+      // Scroll just far enough to show it, without pushing the trigger under the sticky header.
+      dropdown.addEventListener("toggle", () => {
+        if (!dropdown.open || !menu || !trigger || getComputedStyle(menu).position === "fixed") return;
+        const overflow = menu.getBoundingClientRect().bottom + 16 - window.innerHeight;
+        const room = trigger.getBoundingClientRect().top - (siteHeader?.getBoundingClientRect().bottom ?? 0) - 16;
+        const distance = Math.min(overflow, room);
+        if (distance > 0) {
+          window.scrollBy({
+            top: distance,
+            behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+          });
+        }
+      });
+
       document.addEventListener("click", (event) => {
         const target = event.target;
         if (target instanceof Node && dropdown.open && !dropdown.contains(target)) {
