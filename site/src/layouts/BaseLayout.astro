@@ -16,6 +16,7 @@ interface Props {
   image?: string;
   imageAlt?: string;
   publishedTime?: string;
+  modifiedTime?: string;
   tags?: string[];
   structuredData?: Record<string, unknown>;
 }
@@ -28,6 +29,7 @@ const {
   image = SITE.socialImage.path,
   imageAlt = SITE.socialImage.alt,
   publishedTime,
+  modifiedTime,
   tags = [],
   structuredData,
 } = Astro.props;
@@ -64,6 +66,7 @@ const keywords = [...SITE.keywords, ...tags].join(", ");
     <meta name="twitter:image" content={socialImageUrl} />
     <meta name="twitter:image:alt" content={imageAlt} />
     {publishedTime && <meta property="article:published_time" content={publishedTime} />}
+    {modifiedTime && <meta property="article:modified_time" content={modifiedTime} />}
     {tags.map((tag) => <meta property="article:tag" content={tag} />)}
     {structuredData && <script type="application/ld+json" set:html={serializeJsonLd(structuredData)} />}
     <link
@@ -306,6 +309,11 @@ const keywords = [...SITE.keywords, ...tags].join(", ");
             },
             annotations: { readOnlyHint: false },
             execute: function (input) {
+              try {
+                window.sessionStorage.setItem('forgebook-agent-driven', 'true');
+              } catch (error) {
+                console.warn('[WebMCP] Unable to mark the navigation as agent-driven:', error);
+              }
               var url = window.location.origin + basePath + '/notebook/' + input.slug + '/';
               window.location.href = url;
               return 'Navigating to ' + url;
@@ -329,6 +337,52 @@ const keywords = [...SITE.keywords, ...tags].join(", ");
           }
         ];
 
+        function trackToolCall(toolName, input, outcome, startedAt, result) {
+          var properties = {
+            tool: toolName,
+            outcome: outcome,
+            durationMs: Math.round(performance.now() - startedAt)
+          };
+
+          if (toolName === 'search_recipes' && typeof input.query === 'string') {
+            properties.queryLength = input.query.length;
+          }
+
+          if (toolName === 'search_recipes' || toolName === 'list_recipes') {
+            try {
+              properties.resultCount = JSON.parse(result).length;
+            } catch {
+              properties.resultCount = toolName === 'search_recipes' && String(result).startsWith('No recipes matched') ? 0 : undefined;
+            }
+          }
+
+          window.__telemetry?.trackEvent('WebMcpToolCall', properties);
+        }
+
+        function trackWebMcpAvailability(registered, failed) {
+          var send = function () {
+            if (typeof window.__telemetry?.trackEvent !== 'function') return;
+
+            try {
+              if (window.sessionStorage.getItem('forgebook-webmcp-available') === 'true') return;
+              window.sessionStorage.setItem('forgebook-webmcp-available', 'true');
+            } catch (error) {
+              console.warn('[WebMCP] Unable to deduplicate the availability event for this session:', error);
+            }
+
+            window.__telemetry.trackEvent('WebMcpAvailable', {
+              registeredTools: registered,
+              failedTools: failed
+            });
+          };
+
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', send, { once: true });
+          } else {
+            send();
+          }
+        }
+
         function registerNativeTools(modelContext) {
           var registrations = Promise.allSettled(tools.map(async function (t) {
             return modelContext.registerTool({
@@ -338,7 +392,17 @@ const keywords = [...SITE.keywords, ...tags].join(", ");
                 inputSchema: t.inputSchema,
                 annotations: t.annotations,
                 execute: function (input) {
-                  return Promise.resolve(t.execute(input || {}));
+                  var toolInput = input || {};
+                  var startedAt = performance.now();
+                  return Promise.resolve()
+                    .then(function () { return t.execute(toolInput); })
+                    .then(function (result) {
+                    trackToolCall(t.name, toolInput, 'success', startedAt, result);
+                    return result;
+                    }, function (error) {
+                      trackToolCall(t.name, toolInput, 'error', startedAt);
+                      throw error;
+                    });
                 }
               });
           }));
@@ -352,6 +416,10 @@ const keywords = [...SITE.keywords, ...tags].join(", ");
           }
 
           registrations.then(function (results) {
+            var registered = results.filter(function (result) { return result.status === 'fulfilled'; }).length;
+            var failed = results.length - registered;
+            trackWebMcpAvailability(registered, failed);
+
             results.forEach(function (result, index) {
               if (result.status === 'rejected') {
                 console.warn('[WebMCP/document.modelContext] Failed to register tool "' + tools[index].name + '":', result.reason);

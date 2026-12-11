@@ -9,6 +9,14 @@
  * The connection string is read from the PUBLIC_APP_INSIGHTS_CONNECTION_STRING
  * environment variable at build time (Astro embeds PUBLIC_* vars into the bundle).
  *
+ * ## Automated traffic
+ * Browsers that report automation (`navigator.webdriver`, or a HeadlessChrome
+ * user agent or client-hint brand) still send telemetry, but every item carries
+ * the App Insights synthetic-source tag, e.g. "Automation: webdriver". Keep
+ * reader-facing queries to real visitors with:
+ *   | where isempty(operation_SyntheticSource)
+ * Automation that hides both signals is not detected.
+ *
  * ## Usage from Astro module scripts
  *   import { trackEvent, trackError } from "@/lib/telemetry";
  *   trackEvent("MyEvent", { key: "value" });
@@ -27,13 +35,14 @@ let appInsights: ApplicationInsights | null = null;
 
 /** Track a named custom event with optional properties. */
 export function trackEvent(name: string, properties?: Record<string, unknown>): void {
-  appInsights?.trackEvent({ name, properties: { page: location.pathname, ...properties } });
+  const eventProperties = withAgentDriven({ page: location.pathname, ...properties });
+  appInsights?.trackEvent({ name, properties: eventProperties });
   recordTestTelemetry({
     data: {
       baseType: "EventData",
       baseData: {
         name,
-        properties: { page: location.pathname, ...properties },
+        properties: eventProperties,
       },
     },
   });
@@ -42,22 +51,28 @@ export function trackEvent(name: string, properties?: Record<string, unknown>): 
 /** Track an exception with optional context properties. */
 export function trackError(error: unknown, properties?: Record<string, string>): void {
   const err = error instanceof Error ? error : new Error(String(error));
+  const errorProperties = isAgentDrivenSession()
+    ? { page: location.pathname, ...properties, agentDriven: "true" }
+    : { page: location.pathname, ...properties };
   appInsights?.trackException({
     exception: err,
     severityLevel: SeverityLevel.Error,
-    properties: { page: location.pathname, ...properties },
+    properties: errorProperties,
   });
 }
 
 /** Track a numeric metric (e.g. Core Web Vitals). */
 export function trackMetric(name: string, average: number, properties?: Record<string, string>): void {
-  appInsights?.trackMetric({ name, average, properties: { page: location.pathname, ...properties } });
+  const metricProperties = isAgentDrivenSession()
+    ? { page: location.pathname, ...properties, agentDriven: "true" }
+    : { page: location.pathname, ...properties };
+  appInsights?.trackMetric({ name, average, properties: metricProperties });
   recordTestTelemetry({
     data: {
       baseType: "MetricData",
       baseData: {
         metrics: [{ name, value: average }],
-        properties: { page: location.pathname, ...properties },
+        properties: metricProperties,
       },
     },
   });
@@ -90,12 +105,15 @@ export function initTelemetry(): ApplicationInsights | null {
   });
 
   appInsights.loadAppInsights();
-  appInsights.trackPageView();
+  tagAutomatedTraffic(appInsights);
+  tagAgentDrivenTraffic(appInsights);
+  const pageProperties = withAgentDriven({ page: location.pathname });
+  appInsights.trackPageView({ properties: pageProperties });
   recordTestTelemetry({
     data: {
       baseType: "PageviewData",
       baseData: {
-        properties: { page: location.pathname },
+        properties: pageProperties,
       },
     },
   });
@@ -134,6 +152,18 @@ function recordTestTelemetry(envelope: Record<string, unknown>): void {
   window.__forgebookTelemetryTestCapture?.push(envelope);
 }
 
+function isAgentDrivenSession(): boolean {
+  try {
+    return window.sessionStorage.getItem("forgebook-agent-driven") === "true";
+  } catch {
+    return false;
+  }
+}
+
+function withAgentDriven(properties: Record<string, unknown>): Record<string, unknown> {
+  return isAgentDrivenSession() ? { ...properties, agentDriven: "true" } : properties;
+}
+
 function exposeGlobalBridge(): void {
   window.__telemetry = {
     trackEvent,
@@ -144,13 +174,78 @@ function exposeGlobalBridge(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Automated traffic — tagged, never dropped
+// ---------------------------------------------------------------------------
+
+const SYNTHETIC_SOURCE_TAG = "ai.operation.syntheticSource";
+
+type NavigatorWithClientHints = Navigator & {
+  userAgentData?: { brands?: ReadonlyArray<{ brand: string }> };
+};
+
+/** Lists the automation signals this browser reports, e.g. ["webdriver", "headless"]. */
+function detectAutomation(): string[] {
+  const nav = navigator as NavigatorWithClientHints;
+  const signals: string[] = [];
+  if (nav.webdriver) signals.push("webdriver");
+  // Client hints are Chromium-only; the user-agent string covers every other browser.
+  const headlessBrand = nav.userAgentData?.brands?.some(({ brand }) => brand === "HeadlessChrome");
+  if (headlessBrand || /\bHeadlessChrome\//.test(nav.userAgent)) signals.push("headless");
+  return signals;
+}
+
+/** Marks every telemetry item from an automated browser as synthetic traffic. */
+function tagAutomatedTraffic(ai: ApplicationInsights): void {
+  const signals = detectAutomation();
+  if (signals.length === 0) return;
+
+  const syntheticSource = `Automation: ${signals.join(", ")}`;
+  ai.addTelemetryInitializer((item) => {
+    item.tags = item.tags ?? {};
+    item.tags[SYNTHETIC_SOURCE_TAG] = syntheticSource;
+  });
+}
+
+/** Adds an agent-driven dimension to SDK-generated telemetry for a marked tab session. */
+function tagAgentDrivenTraffic(ai: ApplicationInsights): void {
+  if (!isAgentDrivenSession()) return;
+
+  ai.addTelemetryInitializer((item) => {
+    item.baseData = item.baseData ?? {};
+    item.baseData.properties = {
+      ...item.baseData.properties,
+      agentDriven: "true",
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Click tracking — distinguishes outbound links
 // ---------------------------------------------------------------------------
+
+/**
+ * Resolves the element a click landed on. Scripts can dispatch clicks on
+ * `document` or a text node, neither of which has `closest()`.
+ */
+function clickedElement(target: EventTarget | null): Element | null {
+  if (target instanceof Element) return target;
+  return target instanceof Node ? target.parentElement : null;
+}
+
+/** Returns the external hostname for an outbound href, or undefined for same-origin or unparseable links. */
+function outboundHostname(href: string): string | undefined {
+  try {
+    const url = new URL(href, location.origin);
+    return url.origin === location.origin ? undefined : url.hostname;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Tracks clicks on buttons, links, and elements with [data-track-click]. */
 function trackClicks(ai: ApplicationInsights): void {
   document.addEventListener("click", (e) => {
-    const target = (e.target as HTMLElement)?.closest<HTMLElement>(
+    const target = clickedElement(e.target)?.closest<HTMLElement>(
       "button, a, [data-track-click]"
     );
     if (!target) return;
@@ -162,19 +257,20 @@ function trackClicks(ai: ApplicationInsights): void {
       "unknown";
 
     const tag = target.tagName.toLowerCase();
-    const href = (target as HTMLAnchorElement).href || undefined;
+    const href = (target instanceof HTMLAnchorElement && target.href) || undefined;
 
     // Distinguish outbound (external) links from internal clicks
-    const isOutbound = href ? new URL(href, location.origin).origin !== location.origin : false;
+    const destination = href ? outboundHostname(href) : undefined;
+    const isOutbound = destination !== undefined;
 
     const name = isOutbound ? "OutboundClick" : "Click";
-    const properties = {
+    const properties = withAgentDriven({
       label,
       tag,
       href,
       page: location.pathname,
-      ...(isOutbound && { destination: new URL(href!, location.origin).hostname }),
-    };
+      ...(isOutbound && { destination }),
+    });
 
     ai.trackEvent({ name, properties });
     recordTestTelemetry({
@@ -208,20 +304,20 @@ function trackScrollDepth(ai: ApplicationInsights): void {
         reached.add(t);
         ai.trackEvent({
           name: "ScrollDepth",
-          properties: {
+          properties: withAgentDriven({
             threshold: t,
             page: location.pathname,
-          },
+          }),
         });
         recordTestTelemetry({
           data: {
             baseType: "EventData",
             baseData: {
               name: "ScrollDepth",
-              properties: {
+              properties: withAgentDriven({
                 threshold: t,
                 page: location.pathname,
-              },
+              }),
             },
           },
         });

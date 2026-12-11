@@ -9,10 +9,19 @@ type NativeTool = {
   execute: (input?: { query?: string; slug?: string }) => Promise<unknown>;
 };
 
-type TestWindow = Window & {
+type TestWindow = Omit<Window, "__forgebookTelemetryTestCapture"> & {
   __forgebookNativeTools?: NativeTool[];
   __forgebookNativeReady?: Promise<unknown>;
   __forgebookUnhandledRejections?: string[];
+  __forgebookTelemetryTestCapture?: Array<{
+    data?: {
+      baseType?: string;
+      baseData?: {
+        name?: string;
+        properties?: Record<string, unknown>;
+      };
+    };
+  }>;
 };
 
 async function installNativeMock(
@@ -23,6 +32,7 @@ async function installNativeMock(
     const state = window as TestWindow;
     state.__forgebookNativeTools = [];
     state.__forgebookUnhandledRejections = [];
+    state.__forgebookTelemetryTestCapture = [];
     window.addEventListener("unhandledrejection", (event) => {
       state.__forgebookUnhandledRejections?.push(String(event.reason));
     });
@@ -147,6 +157,88 @@ test.describe("WebMCP", () => {
     expect(warnings).toContainEqual(
       expect.stringContaining('Failed to register tool "search_recipes"'),
     );
+  });
+
+  test("tracks WebMCP availability and tool calls without recording search text", async ({ page }) => {
+    await installNativeMock(page);
+    await page.goto(HOME);
+    await page.waitForFunction(() =>
+      (window as TestWindow).__forgebookTelemetryTestCapture?.some(
+        (item) => item.data?.baseData?.name === "WebMcpAvailable",
+      ),
+    );
+
+    const query = "do not log this";
+    await page.evaluate(async (searchQuery) => {
+      const state = window as TestWindow;
+      const search = state.__forgebookNativeTools?.find((tool) => tool.name === "search_recipes");
+      await search?.execute({ query: searchQuery });
+    }, query);
+    await page.waitForFunction(() =>
+      (window as TestWindow).__forgebookTelemetryTestCapture?.some(
+        (item) => item.data?.baseData?.name === "WebMcpToolCall",
+      ),
+    );
+
+    const events = await page.evaluate(() => {
+      const state = window as TestWindow;
+      return state.__forgebookTelemetryTestCapture
+        ?.map((item) => item.data?.baseData)
+        .filter((item) => item?.name === "WebMcpAvailable" || item?.name === "WebMcpToolCall");
+    });
+    const available = events?.find((event) => event?.name === "WebMcpAvailable");
+    const searchCall = events?.find(
+      (event) => event?.name === "WebMcpToolCall" && event.properties?.tool === "search_recipes",
+    );
+
+    expect(available?.properties).toMatchObject({ registeredTools: 5, failedTools: 0 });
+    expect(searchCall?.properties).toMatchObject({
+      tool: "search_recipes",
+      outcome: "success",
+      queryLength: query.length,
+    });
+    expect(searchCall?.properties).not.toHaveProperty("query");
+    expect(JSON.stringify(events)).not.toContain(query);
+  });
+
+  test("marks navigation and following telemetry as agent-driven", async ({ page }) => {
+    await installNativeMock(page);
+    await page.goto(HOME);
+    await page.evaluate(async () => {
+      const state = window as TestWindow;
+      const navigate = state.__forgebookNativeTools?.find((tool) => tool.name === "navigate_to_recipe");
+      await navigate?.execute({ slug: "foundry-agent-part-1" });
+    });
+    await expect(page).toHaveURL(/\/notebook\/foundry-agent-part-1\/?$/);
+    await page.waitForFunction(() =>
+      (window as TestWindow).__forgebookTelemetryTestCapture?.some(
+        (item) => item.data?.baseType === "PageviewData",
+      ),
+    );
+
+    const pageViewProperties = await page.evaluate(() => {
+      const state = window as TestWindow;
+      return state.__forgebookTelemetryTestCapture
+        ?.find((item) => item.data?.baseType === "PageviewData")
+        ?.data?.baseData?.properties;
+    });
+    expect(pageViewProperties).toMatchObject({
+      page: expect.stringContaining("/notebook/foundry-agent-part-1/"),
+      agentDriven: "true",
+    });
+
+    await page.evaluate(async () => {
+      const state = window as TestWindow;
+      const info = state.__forgebookNativeTools?.find((tool) => tool.name === "get_current_page_info");
+      await info?.execute();
+    });
+    const toolProperties = await page.evaluate(() => {
+      const state = window as TestWindow;
+      return state.__forgebookTelemetryTestCapture
+        ?.find((item) => item.data?.baseData?.name === "WebMcpToolCall")
+        ?.data?.baseData?.properties;
+    });
+    expect(toolProperties).toMatchObject({ tool: "get_current_page_info", agentDriven: "true" });
   });
 
   test("does not load the legacy WebMCP widget", async ({ page }) => {

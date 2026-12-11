@@ -36,6 +36,13 @@ export async function GET(context: APIContext) {
       const authorNames = notebook.data.authors
         .map((a: { github: string }) => authorsCache[a.github]?.name ?? a.github)
         .join(", ");
+      const stableLink = new URL(
+        withBase(`/notebook/${notebook.data.slug}/`),
+        siteUrl,
+      ).href;
+      const trackedLink = new URL(stableLink);
+      trackedLink.searchParams.set("utm_source", "forgebook-rss");
+      trackedLink.searchParams.set("utm_medium", "feed");
 
       return {
         title: notebook.data.title,
@@ -45,10 +52,9 @@ export async function GET(context: APIContext) {
           : {}),
         description: notebook.data.description || "",
         // Absolute URL for NLWeb compatibility (used as document identifier)
-        link: new URL(withBase(`/notebook/${notebook.data.slug}/`), siteUrl)
-          .href,
+        link: trackedLink.href,
         categories: notebook.data.tags || [],
-        customData: `<dc:creator>${escapeXmlText(authorNames)}</dc:creator>`,
+        customData: `<dc:creator>${escapeXmlText(authorNames)}</dc:creator><guid isPermaLink="false">${escapeXmlText(stableLink)}</guid>`,
       };
     }),
     customData: `<language>en-us</language>
