@@ -12,7 +12,7 @@ import pathlib
 import sys
 
 tree = ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-names = {"MAX_PHRASES", "MAX_PHRASE_LENGTH", "WORKSPACE_JS"}
+names = {"PREVIEW_MODEL", "GA_MODEL", "MAX_PHRASES", "MAX_PHRASE_LENGTH", "WORKSPACE_JS"}
 assignments = [
     node for node in tree.body if isinstance(node, ast.Assign)
     and all(isinstance(target, ast.Name) and target.id in names for target in node.targets)

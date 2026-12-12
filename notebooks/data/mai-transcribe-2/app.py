@@ -1,4 +1,4 @@
-"""Shared Gradio app for the MAI-Transcribe-2 recipe."""
+"""Shared Gradio app for the MAI-Transcribe recipe (MAI-Transcribe-2.5 preview and MAI-Transcribe-2 GA)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,10 @@ from gradio.utils import get_upload_folder as gradio_upload_folder
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import WebSocketException
 
-MODEL = "MAI-Transcribe-2"
+PREVIEW_MODEL = "MAI-Transcribe-2.5"
+GA_MODEL = "MAI-Transcribe-2"
+# File transcription models with their Foundry lifecycle labels; the first is the default.
+FILE_MODELS = {PREVIEW_MODEL: "Preview", GA_MODEL: "GA"}
 STREAMING_MODEL = "MAI-Transcribe-2-Streaming"
 
 
@@ -39,7 +42,9 @@ def _unbroken(name: str) -> str:
 
 
 API_VERSION = "2025-10-15"
-MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+# Fast transcription accepts files under 500 MB and under 5 hours, so the app checks both before sending.
+MAX_UPLOAD_BYTES = 500_000_000
+MAX_AUDIO_SECONDS = 5 * 60 * 60
 ALLOWED_EXTENSIONS = {".wav", ".mp3", ".flac"}
 STREAM_SAMPLE_RATE = 24000
 STREAM_FRAME_SAMPLES = STREAM_SAMPLE_RATE // 50
@@ -126,7 +131,7 @@ LANGUAGES = {
     "ne": "Nepali",
     "nl": "Dutch",
     "or": "Odia",
-    "pa": "Punjabi (Gurmukhi script)",
+    "pa": "Punjabi, Gurmukhi script",
     "pl": "Polish",
     "pt": "Portuguese",
     "ro": "Romanian",
@@ -143,40 +148,108 @@ LANGUAGES = {
     "ur": "Urdu",
     "vi": "Vietnamese",
     "yue": "Cantonese",
-    "zh": "Chinese (simplified)",
+    "zh": "Chinese, simplified",
+}
+# Languages MAI-Transcribe-2.5 adds; MAI-Transcribe-2 and live streaming don't accept them.
+PREVIEW_LANGUAGES = {
+    "cy": "Welsh",
+    "hr": "Croatian",
+    "jv": "Javanese",
+    "my": "Burmese",
+    "sr": "Serbian",
 }
 STYLES = ("Verbatim", "Clean")
 TIMESTAMPS = ("None", "Segment", "Word")
-MAX_PHRASES = 100
+# Keyword-biasing limits from the Learn "Use a MAI-Transcribe model" table.
+MAX_PHRASES = {PREVIEW_MODEL: 10_000, GA_MODEL: 200}
 MAX_PHRASE_LENGTH = 100
 
 
-def validate_language(value: str) -> str:
+def validate_file_model(value: str) -> str:
+    model = (value or "").strip() or PREVIEW_MODEL
+    if model not in FILE_MODELS:
+        raise ValueError(f"Choose {PREVIEW_MODEL} or {GA_MODEL} for file transcription.")
+    return model
+
+
+def validate_language(value: str, model: str = GA_MODEL) -> str:
     language = (value or "").strip()
-    if language and language not in LANGUAGES:
+    if language in PREVIEW_LANGUAGES and model != PREVIEW_MODEL:
+        raise ValueError(
+            f"{PREVIEW_LANGUAGES[language]} ({language}) needs {PREVIEW_MODEL} file transcription. "
+            "Choose another language or Auto-detect."
+        )
+    if language and language not in LANGUAGES and language not in PREVIEW_LANGUAGES:
         raise ValueError("Choose a supported language, or leave Language on Auto-detect.")
     return language
 
 
-def parse_phrases(value: str) -> list[str]:
+def split_phrases(value: str) -> list[str]:
     phrases: list[str] = []
     for item in re.split(r"[\n,]", value or ""):
         phrase = " ".join(item.split())
         if phrase and phrase not in phrases:
             phrases.append(phrase)
-    if len(phrases) > MAX_PHRASES or any(len(p) > MAX_PHRASE_LENGTH for p in phrases):
-        raise ValueError(f"Use up to {MAX_PHRASES} key phrases of up to {MAX_PHRASE_LENGTH} characters each.")
     return phrases
+
+
+def parse_phrases(value: str, model: str = PREVIEW_MODEL) -> list[str]:
+    limit = MAX_PHRASES[model]
+    phrases = split_phrases(value)
+    if len(phrases) > limit or any(len(p) > MAX_PHRASE_LENGTH for p in phrases):
+        raise ValueError(
+            f"{model} accepts up to {limit:,} key phrases of up to {MAX_PHRASE_LENGTH} characters each."
+        )
+    return phrases
+
+
+def phrase_placeholder(model: str) -> str:
+    return f"Up to {MAX_PHRASES[model]:,} phrases, separated by commas or newlines"
+
+
+def phrase_max_length(model: str) -> int:
+    # Room for every phrase at full length plus one separator each.
+    return MAX_PHRASES[model] * (MAX_PHRASE_LENGTH + 1)
+
+
+def update_phrase_limit(model: str, value: str):
+    model = validate_file_model(model)
+    count = len(split_phrases(value))
+    if count > MAX_PHRASES[model]:
+        gr.Warning(
+            f"{model} accepts up to {MAX_PHRASES[model]:,} key phrases. "
+            f"Remove {count - MAX_PHRASES[model]:,} before you transcribe."
+        )
+    return gr.update(placeholder=phrase_placeholder(model), max_length=phrase_max_length(model))
+
+
+def language_note(language: str, model: str) -> str:
+    # The note stays under Language until the choice is resolved, unlike a toast.
+    name = PREVIEW_LANGUAGES.get((language or "").strip())
+    if not name:
+        return ""
+    if model == PREVIEW_MODEL:
+        return (
+            f'<p class="language-note" data-state="info"><span>{name} works only for file transcription '
+            f"with {PREVIEW_MODEL}. Live captions don't support it.</span></p>"
+        )
+    return (
+        f'<p class="language-note" data-state="conflict"><span><strong>{GA_MODEL} doesn\'t support '
+        f"{name}.</strong> Switch Model to {PREVIEW_MODEL} to transcribe files in {name}. "
+        "Live captions don't support it either.</span></p>"
+    )
 
 
 def file_definition(
     style: str,
     *,
+    model: str = PREVIEW_MODEL,
     language: str = "",
     diarization: bool = False,
     timestamps: str = "None",
     phrases: str = "",
 ) -> dict[str, object]:
+    model = validate_file_model(model)
     if style not in STYLES:
         raise ValueError("Choose Verbatim or Clean.")
     if timestamps not in TIMESTAMPS:
@@ -184,12 +257,12 @@ def file_definition(
     model_options: dict[str, str] = {"transcribeStyle": style.lower()}
     if timestamps != "None":
         model_options["timestamps"] = timestamps.lower()
-    definition: dict[str, object] = {"enhancedMode": {"enabled": True, "model": MODEL, "modelOptions": model_options}}
-    if language := validate_language(language):
+    definition: dict[str, object] = {"enhancedMode": {"enabled": True, "model": model, "modelOptions": model_options}}
+    if language := validate_language(language, model):
         definition["locales"] = [language]
     if diarization:
         definition["diarization"] = {"enabled": True}
-    if phrase_list := parse_phrases(phrases):
+    if phrase_list := parse_phrases(phrases, model):
         definition["phraseList"] = {"phrases": phrase_list}
     return definition
 
@@ -287,10 +360,18 @@ def validate_audio(value: object) -> Path:
         raise ValueError("Use a WAV, MP3, or FLAC audio file.")
     if not audio_path.is_file():
         raise ValueError("The selected audio file is not available.")
-    if audio_path.stat().st_size > MAX_UPLOAD_BYTES:
-        raise ValueError("Audio files must be 25 MB or smaller.")
-    if audio_path.stat().st_size == 0:
+    size = audio_path.stat().st_size
+    if size >= MAX_UPLOAD_BYTES:
+        raise ValueError(f"Audio files must be under {MAX_UPLOAD_BYTES // 1_000_000} MB.")
+    if size == 0:
         raise ValueError("The selected audio file is empty.")
+    try:
+        duration = sf.info(str(audio_path)).duration
+    except RuntimeError:
+        # The service reports files that soundfile can't decode.
+        duration = 0.0
+    if duration >= MAX_AUDIO_SECONDS:
+        raise ValueError(f"Audio files must be under {MAX_AUDIO_SECONDS // 3600} hours.")
     return audio_path
 
 
@@ -319,6 +400,7 @@ def transcribe_file(
     api_key: str,
     style: str,
     *,
+    model: str = PREVIEW_MODEL,
     language: str = "",
     diarization: bool = False,
     timestamps: str = "None",
@@ -328,6 +410,7 @@ def transcribe_file(
     safe_endpoint = validate_endpoint(endpoint)
     definition = file_definition(
         style,
+        model=model,
         language=language,
         diarization=diarization,
         timestamps=timestamps,
@@ -1327,6 +1410,7 @@ async def submit_attached_file(
     diarization: bool = False,
     timestamps: str = "None",
     phrases: str = "",
+    model: str = PREVIEW_MODEL,
 ) -> AsyncIterator[tuple[str, str]]:
     yield "", "Transcribing file. Changing files does not cancel a sent request."
     try:
@@ -1336,6 +1420,7 @@ async def submit_attached_file(
             endpoint,
             api_key,
             style,
+            model=model,
             language=language,
             diarization=diarization,
             timestamps=timestamps,
@@ -1345,7 +1430,10 @@ async def submit_attached_file(
         yield "", "The Speech request timed out. It might still be billable; check the resource before retrying."
     except requests.HTTPError as error:
         status_code = error.response.status_code if error.response is not None else "unknown"
-        yield "", f"Speech returned HTTP {status_code}. Check the endpoint, credentials, region, and model access."
+        yield "", (
+            f"Speech returned HTTP {status_code} for {validate_file_model(model)}. "
+            "Check the endpoint, credentials, region, and model access."
+        )
     except requests.RequestException:
         yield "", "Could not reach the Speech endpoint. Review the request status before retrying."
     except (FileNotFoundError, PermissionError):
@@ -1575,6 +1663,12 @@ WORKSPACE_CSS = """
     flex: 1 1 auto; min-height: 44px; padding: 8px 4px; gap: 6px;
 }
 :is(#file-style, #option-timestamps) label > span { margin: 0; }
+#batch-model .wrap { flex-direction: column; gap: 6px; }
+#batch-model label {
+    display: flex; align-items: center; width: 100%; min-height: 44px;
+    padding: 8px 12px; gap: 10px;
+}
+#batch-model label > span { margin: 0; }
 :is(#settings-sidebar, #options-sidebar) :is(input[type="radio"], input[type="checkbox"]) {
     border: 1px solid var(--input-border-color);
 }
@@ -1597,6 +1691,44 @@ WORKSPACE_CSS = """
     :is(input, textarea, select):focus-visible {
     outline: 2px solid #166450; outline-offset: 2px;
 }
+/* Language: one ring around the whole field instead of the input plus Gradio's border.
+   Two ids outrank the sidebar rule once Gradio prefixes both. */
+#options-sidebar #option-language input:focus-visible { outline: none; }
+#option-language .container > .wrap:has(input:focus-visible) {
+    outline: 2px solid #166450; outline-offset: 2px;
+}
+#option-language:has(input[aria-invalid="true"]) .container > .wrap { border-color: #8a3b12; }
+#option-language:has(input[aria-invalid="true"]) .container > .wrap:has(input:focus-visible) {
+    outline-color: #8a3b12;
+}
+/* Gradio places the list inside the field's border; line it up with the border edge. */
+#option-language ul.options { margin-left: calc(-1 * var(--input-border-width)); }
+#option-language ul.options li.item:hover { background: #e2ebe6; }
+#option-language ul.options li.item.active {
+    background: #e2ebe6; outline: 2px solid #166450; outline-offset: -2px;
+}
+#option-language ul.options li.item[data-unavailable] { color: #52645b; font-style: italic; }
+@media (pointer: coarse) {
+    #option-language ul.options li.item { min-height: 44px; align-items: center; }
+}
+/* The empty note takes no space; with text it sits just under the field. */
+#language-note { margin-top: -16px; }
+#language-note:has(.language-note) { margin-top: -8px; }
+.language-note {
+    display: flex; align-items: flex-start; gap: 8px; margin: 0;
+    font-size: 13px; line-height: 1.5; color: #52645b; text-wrap: pretty;
+}
+.language-note[data-state="conflict"] { color: #8a3b12; }
+/* Gradio's .prose * would repaint the text in body colour. */
+#language-note .language-note * { color: inherit; }
+.language-note strong { font-weight: 600; }
+.language-note::before {
+    content: ""; flex: none; width: 16px; height: 16px; margin-top: 2px;
+    background: currentColor;
+    -webkit-mask-position: center; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat;
+    mask-position: center; mask-size: contain; mask-repeat: no-repeat;
+}
+#audio-attachment { --input-placeholder-color: #64746b; }
 #settings-sidebar #file-settings {
     padding-top: 20px; border-top: 1px solid var(--border-color-primary) !important;
 }
@@ -1662,6 +1794,9 @@ ICON_PATHS = {
     '<path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>',
     "audio-file": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13v4m4-6v8m4-6v4"/>',
     "stop": '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+    "alert": '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>'
+    '<path d="M12 9v4m0 4h.01"/>',
+    "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>',
 }
 
 
@@ -1687,6 +1822,8 @@ WORKSPACE_CSS += (
             ("live-settings .model-heading h3", "microphone"),
             ("file-settings .model-heading h3", "audio-file"),
             ('copy-transcript[data-copied="true"]', "check"),
+            ('language-note [data-state="conflict"]', "alert"),
+            ('language-note [data-state="info"]', "info"),
         )
     )
     + """
@@ -1754,12 +1891,17 @@ WORKSPACE_JS = """() => {
             'A secret from the same resource as the streaming endpoint. '
             + 'It is used for this app session and is not saved by the app.',
             streamingDoc + '#connection-and-authentication'],
+        ['batch-model', 'File transcription model',
+            'MAI-Transcribe-2.5 is in public preview: 65 languages, up to 10,000 key phrases, '
+            + 'and lower error rates. MAI-Transcribe-2 is generally available for production '
+            + 'workloads that need a GA model. Both use the same endpoint and request format.',
+            fileDoc + '#use-a-mai-transcribe-model'],
         ['batch-endpoint', 'File transcription endpoint',
-            'MAI-Transcribe-2 transcribes an attached recording after you submit it, using '
+            'The selected MAI-Transcribe model transcribes an attached recording after you submit it, using '
             + 'the Speech fast transcription API rather than the streaming deployment. '
-            + 'Enter the resource URL or the Foundry project endpoint for MAI-Transcribe-2. '
+            + 'Enter the resource URL or the Foundry project endpoint. No model deployment is needed. '
             + 'The app uses the resource root from either one. '
-            + 'This resource can differ from the streaming resource and must support this model.',
+            + 'This resource can differ from the streaming resource and must support the selected model.',
             fileDoc + '#prerequisites'],
         ['batch-key', 'File transcription API key',
             'A secret from the resource matching the file transcription endpoint. '
@@ -1768,8 +1910,10 @@ WORKSPACE_JS = """() => {
         ['mic-device-field', 'Microphone',
             'Used for live recording.', streamingDoc],
         ['option-language', 'Language',
-            'Auto-detect is the default for live and file transcription. Choose a language only '
-            + 'when you are sure of it. Live recordings use the language set before you start.',
+            'Applies to live captions and file transcription. Auto-detect is the default; choose '
+            + "a language only when you're sure of it. Live recordings use the language set before "
+            + 'you start. Burmese, Croatian, Javanese, Serbian, and Welsh, marked (2.5 only), work '
+            + 'only with MAI-Transcribe-2.5 file transcription.',
             fileDoc + '#language-support'],
         ['file-only-note', 'File transcription options',
             'Live streaming accepts only Language. These options apply when you attach '
@@ -1787,8 +1931,9 @@ WORKSPACE_JS = """() => {
             + 'each word time. None is the API default.', fileDoc + '#use-a-mai-transcribe-model'],
         ['option-phrases', 'Key phrases',
             'File transcription only. Names or terms the model is likely to hear, separated by commas or newlines. '
-            + 'They are optional hints, not forced output. Use up to __MAX_PHRASES__ phrases '
-            + 'of up to __MAX_PHRASE_LENGTH__ characters each.',
+            + 'They are optional hints, not forced output. MAI-Transcribe-2.5 accepts up to '
+            + '__MAX_PREVIEW_PHRASES__ phrases; MAI-Transcribe-2 accepts up to __MAX_GA_PHRASES__. '
+            + 'Each phrase can have up to __MAX_PHRASE_LENGTH__ characters.',
             fileDoc + '#use-a-mai-transcribe-model'],
     ];
     const settingsSidebar = () => document.getElementById('live-endpoint')?.closest('.sidebar')
@@ -1796,10 +1941,28 @@ WORKSPACE_JS = """() => {
     const positionHelp = (button, popup) => {
         const anchor = button.getBoundingClientRect();
         const box = popup.getBoundingClientRect();
-        popup.style.left = `${Math.max(12, Math.min(anchor.left, innerWidth - box.width - 12))}px`;
-        popup.style.top = `${Math.max(12, Math.min(
-            anchor.bottom + 8, innerHeight - box.height - 12
-        ))}px`;
+        const margin = 12;
+        const gap = 8;
+        let left = anchor.left;
+        let top = anchor.bottom + gap;
+        const panel = button.closest('.sidebar')?.getBoundingClientRect();
+        if (panel) {
+            // Open beside the sidebar so help never covers the controls it explains.
+            if (panel.left - gap - margin >= box.width) {
+                left = panel.left - gap - box.width;
+                top = anchor.top;
+            } else if (innerWidth - panel.right - gap - margin >= box.width) {
+                left = panel.right + gap;
+                top = anchor.top;
+            } else {
+                // No room beside it: use the half of the screen away from the control.
+                const field = button.closest('.has-concept-help').getBoundingClientRect();
+                left = panel.left + (panel.width - box.width) / 2;
+                top = field.top + field.bottom < innerHeight ? innerHeight - box.height - margin : margin;
+            }
+        }
+        popup.style.left = `${Math.max(margin, Math.min(left, innerWidth - box.width - margin))}px`;
+        popup.style.top = `${Math.max(margin, Math.min(top, innerHeight - box.height - margin))}px`;
     };
     const addConceptHelp = () => {
         for (const [selector, title, explanation, url] of help) {
@@ -1859,6 +2022,100 @@ WORKSPACE_JS = """() => {
     window.addEventListener('resize', () => {
         document.querySelectorAll('.concept-help:popover-open').forEach(popup => popup.hidePopover());
     });
+    // Gradio 5.50 blurs Language inside the mousedown or Enter that picks a choice,
+    // dropping focus to the page. Return it like a native select. Touch keeps the
+    // blur so the on-screen keyboard does not reopen.
+    let languageChoice = false;
+    const languageInput = () => document.querySelector('#option-language input');
+    const markLanguageChoice = () => {
+        languageChoice = true;
+        setTimeout(() => { languageChoice = false; });
+    };
+    document.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'touch' && event.target.closest('#option-language ul.options')) {
+            markLanguageChoice();
+        }
+    }, true);
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && event.target === languageInput()) markLanguageChoice();
+    }, true);
+    document.addEventListener('focusout', event => {
+        const input = languageInput();
+        if (!languageChoice || event.target !== input) return;
+        languageChoice = false;
+        requestAnimationFrame(() => {
+            if (document.activeElement !== document.body) return;
+            input.focus({preventScroll: true});
+            // Focus reopens Gradio's list; Escape closes it and keeps focus.
+            input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+        });
+    }, true);
+    // Gradio opens the list only on focus, so a click on the already focused field
+    // would do nothing. Cycle focus to reopen it; Gradio unmounts the closed list.
+    document.addEventListener('click', event => {
+        const input = languageInput();
+        if (event.target !== input || document.activeElement !== input) return;
+        if (document.querySelector('#option-language ul.options')) return;
+        input.blur();
+        input.focus({preventScroll: true});
+    });
+    // Gradio 5.50 labels Language as a listbox pointing at a missing id. Patch
+    // attributes only; Gradio still owns highlighting, filtering and open/close.
+    const languageListId = 'option-language-options';
+    const patchLanguage = () => {
+        const input = languageInput();
+        if (!input) return;
+        if (input.getAttribute('role') !== 'combobox') {
+            input.setAttribute('role', 'combobox');
+            input.setAttribute('aria-autocomplete', 'list');
+            input.setAttribute('aria-controls', languageListId);
+            input.spellcheck = false;
+        }
+        const described = (input.getAttribute('aria-describedby') || '').split(' ').filter(Boolean);
+        if (!described.includes('language-note')) {
+            input.setAttribute('aria-describedby', ['language-note', ...described].join(' '));
+        }
+        const invalid = Boolean(document.querySelector('#language-note [data-state="conflict"]'));
+        if (invalid) input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+        const list = document.querySelector('#option-language ul.options');
+        if (!list) {
+            input.removeAttribute('aria-activedescendant');
+            return;
+        }
+        list.id = languageListId;
+        list.setAttribute('aria-label', 'Languages');
+        // Edge makes the scrollable list a Tab stop; Gradio removes it on blur,
+        // so Tab from Language would drop focus to the page.
+        list.tabIndex = -1;
+        // Gradio sizes the list to the space left in the window; cap it so it
+        // doesn't cover every file option.
+        const height = list.style.maxHeight;
+        if (height && !height.startsWith('min(')) list.style.maxHeight = `min(360px, ${height})`;
+        const gaModel = document.querySelector('#batch-model input[value="__GA_MODEL__"]')?.checked;
+        for (const row of list.querySelectorAll('li.item')) {
+            row.id = `option-language-option-${row.dataset.index}`;
+            row.querySelector('.inner-item')?.setAttribute('aria-hidden', 'true');
+            const unavailable = Boolean(gaModel && row.getAttribute('aria-label')?.endsWith(', 2.5 only)'));
+            row.toggleAttribute('data-unavailable', unavailable);
+            if (unavailable) row.setAttribute('aria-description', 'Not available with __GA_MODEL__');
+            else row.removeAttribute('aria-description');
+        }
+        const active = list.querySelector('li.item.active');
+        if (active) input.setAttribute('aria-activedescendant', active.id);
+        else input.removeAttribute('aria-activedescendant');
+    };
+    patchLanguage();
+    const languageBlock = document.getElementById('option-language');
+    if (languageBlock) new MutationObserver(patchLanguage).observe(languageBlock, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'],
+    });
+    const languageNote = document.getElementById('language-note');
+    if (languageNote) {
+        languageNote.setAttribute('aria-live', 'polite');
+        new MutationObserver(patchLanguage).observe(languageNote, {childList: true, subtree: true});
+    }
+    document.getElementById('batch-model')?.addEventListener('change', patchLanguage);
     // Keep the recorder to one button; its device menu lives in Options.
     const moveMicSelect = () => {
         const slot = document.getElementById('mic-device-slot');
@@ -1871,11 +2128,12 @@ WORKSPACE_JS = """() => {
     const labelControls = () => {
         moveMicSelect();
         // Gradio 5 assigns a different name to each choice, breaking native arrow keys.
-        for (const id of ['file-style', 'option-timestamps']) {
+        for (const id of ['batch-model', 'file-style', 'option-timestamps']) {
             document.querySelectorAll(`#${id} input[type="radio"]`).forEach(radio => {
                 radio.name = id;
             });
         }
+        patchLanguage();
         for (const [selector, label] of [
             ['.record-button', 'Start live transcription'],
             ['.stop-button', 'Stop live transcription'],
@@ -1938,8 +2196,8 @@ WORKSPACE_JS = """() => {
             ['live-endpoint', 'MAI-Transcribe-2-Streaming endpoint'],
             ['live-deployment', 'MAI-Transcribe-2-Streaming deployment name'],
             ['live-key', 'MAI-Transcribe-2-Streaming API key'],
-            ['batch-endpoint', 'MAI-Transcribe-2 endpoint'],
-            ['batch-key', 'MAI-Transcribe-2 API key'],
+            ['batch-endpoint', 'File transcription endpoint'],
+            ['batch-key', 'File transcription API key'],
         ]) {
             document.querySelector(`#${id} textarea, #${id} input`)?.setAttribute('aria-label', name);
         }
@@ -2142,7 +2400,7 @@ WORKSPACE_JS = """() => {
         if (mic && document.querySelector('#audio-attachment textarea')?.disabled) return;
         const problem = mic
             ? missing('MAI-Transcribe-2-Streaming', 'live-endpoint', 'live-key')
-            : missing('MAI-Transcribe-2', 'batch-endpoint', 'batch-key');
+            : missing('file transcription', 'batch-endpoint', 'batch-key');
         if (!problem) {
             document.getElementById('request-status')?.classList.remove('needs-settings');
             return;
@@ -2152,7 +2410,9 @@ WORKSPACE_JS = """() => {
         showStatus(problem[1]);
         openSettings(problem[0]);
     }, true);
-}""".replace("__MAX_PHRASES__", str(MAX_PHRASES)).replace("__MAX_PHRASE_LENGTH__", str(MAX_PHRASE_LENGTH))
+}""".replace("__MAX_PREVIEW_PHRASES__", f"{MAX_PHRASES[PREVIEW_MODEL]:,}").replace(
+    "__MAX_GA_PHRASES__", str(MAX_PHRASES[GA_MODEL])
+).replace("__MAX_PHRASE_LENGTH__", str(MAX_PHRASE_LENGTH)).replace("__GA_MODEL__", GA_MODEL)
 
 
 def build_deployment_script(
@@ -2206,6 +2466,7 @@ def build_app(transport: str | None = None) -> gr.Blocks:
         diarization: bool,
         timestamps: str,
         phrases: str,
+        model: str = PREVIEW_MODEL,
         request: gr.Request | None = None,
     ):
         discard_session_recording(_session_hash(request))
@@ -2218,6 +2479,7 @@ def build_app(transport: str | None = None) -> gr.Blocks:
             diarization,
             timestamps,
             phrases,
+            model,
         )
         yield (
             "",
@@ -2456,7 +2718,7 @@ def build_app(transport: str | None = None) -> gr.Blocks:
                 )
             with gr.Column(elem_id="file-settings"):
                 gr.HTML(
-                    f'<h3 title="File transcription">{_unbroken(MODEL)}</h3>',
+                    '<h3 title="File transcription">File transcription</h3>',
                     padding=False,
                     elem_classes="model-heading",
                 )
@@ -2493,15 +2755,27 @@ def build_app(transport: str | None = None) -> gr.Blocks:
                     elem_id="mic-device-block",
                 )
             language = gr.Dropdown(
-                [("Auto-detect", "")] + [(f"{name} ({code})", code) for code, name in LANGUAGES.items()],
+                [("Auto-detect", "")]
+                + sorted(
+                    [(f"{name} ({code})", code) for code, name in LANGUAGES.items()]
+                    + [(f"{name} ({code}, 2.5 only)", code) for code, name in PREVIEW_LANGUAGES.items()]
+                ),
                 value="",
                 label="Language",
                 elem_id="option-language",
             )
+            language_hint = gr.HTML("", elem_id="language-note", container=False, padding=False)
             gr.Markdown(
                 "### File transcription only",
                 elem_classes="options-heading",
                 elem_id="file-only-note",
+            )
+            # Model leads the file options because it sets the languages and key phrases allowed.
+            file_model = gr.Radio(
+                [(f"{name} ({status})", name) for name, status in FILE_MODELS.items()],
+                value=PREVIEW_MODEL,
+                label="Model",
+                elem_id="batch-model",
             )
             style = gr.Radio(
                 [("Verbatim", "Verbatim"), ("Clean", "Clean")],
@@ -2524,8 +2798,8 @@ def build_app(transport: str | None = None) -> gr.Blocks:
                 label="Key phrases",
                 lines=3,
                 max_lines=6,
-                placeholder="Separate phrases with commas or newlines",
-                max_length=MAX_PHRASES * (MAX_PHRASE_LENGTH + 1),
+                placeholder=phrase_placeholder(PREVIEW_MODEL),
+                max_length=phrase_max_length(PREVIEW_MODEL),
                 elem_id="option-phrases",
             )
         recorded_audio = gr.Textbox(
@@ -2904,6 +3178,7 @@ def build_app(transport: str | None = None) -> gr.Blocks:
                 diarization,
                 timestamps,
                 phrases,
+                file_model,
             ],
             outputs=[
                 live_transcript,
@@ -2917,6 +3192,22 @@ def build_app(transport: str | None = None) -> gr.Blocks:
             concurrency_id="mai-transcription",
             trigger_mode="once",
             show_progress="minimal",
+            api_name=False,
+        )
+        file_model.change(
+            fn=update_phrase_limit,
+            inputs=[file_model, phrases],
+            outputs=phrases,
+            show_progress="hidden",
+            api_name=False,
+        )
+        gr.on(
+            triggers=[language.input, file_model.input],
+            fn=language_note,
+            inputs=[language, file_model],
+            outputs=language_hint,
+            queue=False,
+            show_progress="hidden",
             api_name=False,
         )
         audio_input.change(
