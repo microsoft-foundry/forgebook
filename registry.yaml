@@ -284,7 +284,11 @@
 - slug: mai-transcribe-2
   path: notebooks/mai-transcribe-2.ipynb
   title: "Run live and fast transcription with MAI models"
-  description: "Use MAI-Transcribe-2-Streaming for live captions and MAI-Transcribe-2 for meeting transcription, with diarization, timestamps, and phrase-list guidance."
+  description: "Capture fast, high-quality, realtime, multilingual transcription in 60 languages—clean the text, add speaker labels and timestamps, and tailor it on your terms with MAI-Transcribe models."
+  revision: 2
+  featuredImage:
+    path: media/mai-transcribe-2/author-card.png
+    alt: "Run live and fast transcription with MAI models — Nick Brady, Forgebook"
   authors:
     - github: nicholasdbrady
   tags:

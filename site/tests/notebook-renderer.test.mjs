@@ -82,6 +82,23 @@ test("keeps iframe examples in code blocks as text", () => {
   assert.match(fragment.querySelector("code").textContent, /<iframe src=/);
 });
 
+test("keeps shell variables in code literal while rendering math outside code", () => {
+  const html = render([
+    "Set `$HOME` and `$PATH`, then solve $x^2$:",
+    "",
+    "```bash",
+    'MAI_ENDPOINT="$(az cognitiveservices account show --resource-group "$RESOURCE_GROUP" -o tsv)"',
+    "```",
+  ].join("\n"));
+  const fragment = JSDOM.fragment(html);
+  const code = [...fragment.querySelectorAll("code")].map((element) => element.textContent);
+
+  assert.deepEqual(code.slice(0, 2), ["$HOME", "$PATH"]);
+  assert.equal(code[2].trim(), 'MAI_ENDPOINT="$(az cognitiveservices account show --resource-group "$RESOURCE_GROUP" -o tsv)"');
+  assert.equal(fragment.querySelectorAll("code .katex").length, 0);
+  assert.equal(fragment.querySelectorAll("p .katex").length, 1);
+});
+
 test("preserves distinct trusted iframes across markdown cells", () => {
   const html = renderNotebook(
     {

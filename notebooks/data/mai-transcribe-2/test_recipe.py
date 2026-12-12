@@ -324,14 +324,42 @@ class EndpointAndUploadTests(unittest.TestCase):
 
             oversized = Path(temp_dir) / "large.wav"
             with oversized.open("wb") as file:
-                file.truncate(app.MAX_UPLOAD_BYTES + 1)
-            with self.assertRaisesRegex(ValueError, "25 MB"):
+                file.truncate(app.MAX_UPLOAD_BYTES)
+            with self.assertRaisesRegex(ValueError, "under 500 MB"):
                 app.validate_audio(str(oversized))
 
         with self.assertRaisesRegex(ValueError, "uploaded"):
             app.validate_audio(str(Path(__file__).resolve()))
         with self.assertRaisesRegex(ValueError, "uploaded"):
             app.validate_audio(str(MEDIA_DIR / "07-meeting-sample.m4a"))
+
+    def test_two_hour_live_recording_and_upload_limit_preserve_the_original_file(self):
+        two_hour_wav_bytes = app.MAX_RECORDING_BYTES + 44
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for size in (two_hour_wav_bytes, app.MAX_UPLOAD_BYTES - 1):
+                with self.subTest(size=size):
+                    audio_path = Path(temp_dir) / "meeting.wav"
+                    with audio_path.open("wb") as file:
+                        file.truncate(size)
+                    self.assertEqual(app.validate_audio({"files": [str(audio_path)]}), audio_path)
+                    self.assertEqual(audio_path.stat().st_size, size)
+
+    def test_uploaded_audio_must_be_under_five_hours(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # At 1 Hz, a 5-hour WAV is only 36 KB.
+            for seconds, accepted in ((app.MAX_AUDIO_SECONDS - 1, True), (app.MAX_AUDIO_SECONDS, False)):
+                with self.subTest(seconds=seconds):
+                    audio_path = Path(temp_dir) / f"long-{seconds}.wav"
+                    with wave.open(str(audio_path), "wb") as audio:
+                        audio.setnchannels(1)
+                        audio.setsampwidth(2)
+                        audio.setframerate(1)
+                        audio.writeframes(b"\x00\x00" * seconds)
+                    if accepted:
+                        self.assertEqual(app.validate_audio(str(audio_path)), audio_path)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "under 5 hours"):
+                            app.validate_audio(str(audio_path))
 
 
 class TranscriptionTests(unittest.TestCase):
@@ -361,7 +389,7 @@ class TranscriptionTests(unittest.TestCase):
             {
                 "enhancedMode": {
                     "enabled": True,
-                    "model": "MAI-Transcribe-2",
+                    "model": "MAI-Transcribe-2.5",
                     "modelOptions": {"transcribeStyle": "verbatim"},
                 }
             },
@@ -581,6 +609,24 @@ class TranscriptionTests(unittest.TestCase):
         self.assertFalse(sidebars["settings-sidebar"]["props"]["open"])
         self.assertFalse(sidebars["options-sidebar"]["props"]["open"])
         self.assertEqual(sidebars["options-sidebar"]["props"]["position"], "right")
+
+        def subtree(node, target):
+            if node["id"] == target:
+                return node
+            return next((found for child in node.get("children", []) if (found := subtree(child, target))), None)
+
+        def ids_in(node):
+            return [node["id"], *(i for child in node.get("children", []) for i in ids_in(child))]
+
+        by_elem = {c["props"].get("elem_id"): c["id"] for c in config["components"]}
+        settings_ids = ids_in(subtree(config["layout"], sidebars["settings-sidebar"]["id"]))
+        options_ids = ids_in(subtree(config["layout"], sidebars["options-sidebar"]["id"]))
+        self.assertNotIn(by_elem["batch-model"], settings_ids)
+        self.assertIn(by_elem["batch-endpoint"], settings_ids)
+        self.assertLess(options_ids.index(by_elem["option-language"]), options_ids.index(by_elem["language-note"]))
+        self.assertLess(options_ids.index(by_elem["language-note"]), options_ids.index(by_elem["file-only-note"]))
+        self.assertLess(options_ids.index(by_elem["file-only-note"]), options_ids.index(by_elem["batch-model"]))
+        self.assertLess(options_ids.index(by_elem["batch-model"]), options_ids.index(by_elem["file-style"]))
         setup = next(c for c in config["components"] if c["props"].get("elem_id") == "setup-view")
         self.assertFalse(setup["props"]["visible"])
         self.assertTrue(
@@ -655,8 +701,61 @@ class TranscriptionTests(unittest.TestCase):
                 "option-diarization",
                 "option-timestamps",
                 "option-phrases",
+                "batch-model",
             ],
         )
+
+    def test_switching_file_model_updates_the_phrase_limit(self):
+        demo = app.build_app()
+        config = demo.get_config_file()
+        ids = {c["props"].get("elem_id"): c["id"] for c in config["components"]}
+        box = next(c for c in config["components"] if c["id"] == ids["option-phrases"])
+        self.assertIn("10,000", box["props"]["placeholder"])
+        dep = next(d for d in config["dependencies"] if (ids["batch-model"], "change") in d["targets"])
+        self.assertEqual(dep["outputs"], [ids["option-phrases"]])
+        handler = demo.fns[dep["id"]].fn
+        over_ga = "\n".join(f"p{i}" for i in range(app.MAX_PHRASES[app.GA_MODEL] + 1))
+        with patch.object(app.gr, "Warning") as warning:
+            ga = handler(app.GA_MODEL, over_ga)
+            self.assertEqual(ga["max_length"], 200 * (app.MAX_PHRASE_LENGTH + 1))
+            self.assertIn("Up to 200 phrases", ga["placeholder"])
+            warning.assert_called_once()
+            self.assertIn("Remove 1 before", warning.call_args.args[0])
+            preview = handler(app.PREVIEW_MODEL, over_ga)
+            self.assertEqual(preview["max_length"], 10_000 * (app.MAX_PHRASE_LENGTH + 1))
+            self.assertIn("Up to 10,000 phrases", preview["placeholder"])
+            warning.assert_called_once()
+
+    def test_preview_only_languages_show_a_persistent_language_note(self):
+        demo = app.build_app()
+        config = demo.get_config_file()
+        ids = {c["props"].get("elem_id"): c["id"] for c in config["components"]}
+        dropdown = next(c for c in config["components"] if c["id"] == ids["option-language"])
+        labels = dict((value, label) for label, value in dropdown["props"]["choices"])
+        self.assertEqual(len(labels), 1 + len(app.LANGUAGES) + len(app.PREVIEW_LANGUAGES))
+        self.assertEqual(labels["cy"], "Welsh (cy, 2.5 only)")
+        self.assertEqual(labels["fr"], "French (fr)")
+        self.assertEqual(labels["zh"], "Chinese, simplified (zh)")
+        dep = next(d for d in config["dependencies"] if (ids["option-language"], "input") in d["targets"])
+        self.assertIn((ids["batch-model"], "input"), dep["targets"])
+        self.assertEqual(dep["inputs"], [ids["option-language"], ids["batch-model"]])
+        self.assertEqual(dep["outputs"], [ids["language-note"]])
+        note = demo.fns[dep["id"]].fn
+        with patch.object(app.gr, "Warning") as warning:
+            self.assertEqual(
+                note("cy", app.PREVIEW_MODEL),
+                '<p class="language-note" data-state="info"><span>Welsh works only for file transcription '
+                "with MAI-Transcribe-2.5. Live captions don't support it.</span></p>",
+            )
+            self.assertEqual(
+                note("my", app.GA_MODEL),
+                '<p class="language-note" data-state="conflict"><span><strong>MAI-Transcribe-2 doesn\'t '
+                "support Burmese.</strong> Switch Model to MAI-Transcribe-2.5 to transcribe files in Burmese. "
+                "Live captions don't support it either.</span></p>",
+            )
+            for language in ("", "fr"):
+                self.assertEqual(note(language, app.GA_MODEL), "")
+            warning.assert_not_called()
 
     def test_setup_view_toggles_without_resetting_state(self):
         demo = app.build_app()
@@ -861,7 +960,7 @@ class TranscriptionOptionTests(unittest.TestCase):
             {
                 "enhancedMode": {
                     "enabled": True,
-                    "model": "MAI-Transcribe-2",
+                    "model": "MAI-Transcribe-2.5",
                     "modelOptions": {"transcribeStyle": "clean", "timestamps": "word"},
                 },
                 "locales": ["en"],
@@ -872,11 +971,36 @@ class TranscriptionOptionTests(unittest.TestCase):
         for bad in (
             {"language": "xx"},
             {"timestamps": "Sentence"},
-            {"phrases": "\n".join(f"p{i}" for i in range(app.MAX_PHRASES + 1))},
+            {"model": "MAI-Transcribe-1"},
             {"phrases": "x" * (app.MAX_PHRASE_LENGTH + 1)},
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 app.file_definition("Verbatim", **bad)
+
+    def test_file_models_apply_their_own_languages_and_phrase_limits(self):
+        ga_limit = app.MAX_PHRASES[app.GA_MODEL]
+        ga_max = "\n".join(f"p{i}" for i in range(ga_limit))
+        ga_over = "\n".join(f"p{i}" for i in range(ga_limit + 1))
+        ga = app.file_definition("Clean", model=app.GA_MODEL, phrases=ga_max)
+        self.assertEqual(ga["enhancedMode"]["model"], "MAI-Transcribe-2")
+        self.assertEqual(len(ga["phraseList"]["phrases"]), ga_limit)
+        with self.assertRaisesRegex(ValueError, "MAI-Transcribe-2 accepts up to 200"):
+            app.file_definition("Clean", model=app.GA_MODEL, phrases=ga_over)
+        preview = app.file_definition("Clean", phrases=ga_over, language="cy")
+        self.assertEqual(preview["locales"], ["cy"])
+        self.assertEqual(len(preview["phraseList"]["phrases"]), ga_limit + 1)
+        preview_limit = app.MAX_PHRASES[app.PREVIEW_MODEL]
+        with self.assertRaisesRegex(ValueError, "MAI-Transcribe-2.5 accepts up to 10,000"):
+            app.file_definition("Clean", phrases="\n".join(f"p{i}" for i in range(preview_limit + 1)))
+        long_phrases = "\n".join(f"{i}" + " w" * 48 for i in range(210))
+        self.assertEqual(len(app.file_definition("Clean", phrases=long_phrases)["phraseList"]["phrases"]), 210)
+        two_word = "\n".join(f"Contoso {i}" for i in range(150))
+        ga_two_word = app.file_definition("Clean", model=app.GA_MODEL, phrases=two_word)
+        self.assertEqual(len(ga_two_word["phraseList"]["phrases"]), 150)
+        with self.assertRaisesRegex(ValueError, r"Welsh \(cy\) needs MAI-Transcribe-2.5"):
+            app.file_definition("Clean", model=app.GA_MODEL, language="cy")
+        with self.assertRaisesRegex(ValueError, "Serbian"):
+            app.validate_language("sr")
 
     def test_invalid_option_never_reads_the_key_or_calls_speech(self):
         with (
@@ -996,16 +1120,18 @@ class TranscriptionOptionTests(unittest.TestCase):
                 self.assertEqual(
                     batch.call_args.kwargs,
                     {
+                        "model": "MAI-Transcribe-2.5",
                         "language": "",
                         "diarization": False,
                         "timestamps": "None",
                         "phrases": "",
                     },
                 )
-                [_ async for _ in app.submit_attached_file(*base, "de", True, "Segment", "Contoso")]
+                [_ async for _ in app.submit_attached_file(*base, "de", True, "Segment", "Contoso", app.GA_MODEL)]
                 self.assertEqual(
                     batch.call_args.kwargs,
                     {
+                        "model": "MAI-Transcribe-2",
                         "language": "de",
                         "diarization": True,
                         "timestamps": "Segment",
