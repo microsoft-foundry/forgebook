@@ -15,10 +15,22 @@ import "prismjs/components/prism-bash";
 import "prismjs/components/prism-json";
 import "prismjs/components/prism-yaml";
 
-// KaTeX renderer for math expressions
-function renderMath(text: string): string {
+// Code is literal, so shell variables such as "$(az ...)" and "$HOME" must never reach KaTeX.
+const FENCED_CODE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm;
+const INLINE_CODE = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])+?(?<!`)\1(?!`)/g;
+const CODE_PLACEHOLDER = /\u0000(\d+)\u0000/g;
+
+function renderMath(markdown: string): string {
+  const code: string[] = [];
+  const stash = (match: string) => `\u0000${code.push(match) - 1}\u0000`;
+  const text = renderMathOutsideCode(markdown.replace(FENCED_CODE, stash).replace(INLINE_CODE, stash));
+  return text.replace(CODE_PLACEHOLDER, (_, index) => code[Number(index)]);
+}
+
+// KaTeX renderer for math expressions; \u0000 marks stashed code that math must not span.
+function renderMathOutsideCode(text: string): string {
   // Block math: $$ ... $$
-  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, math) => {
+  text = text.replace(/\$\$([^\u0000]+?)\$\$/g, (_, math) => {
     try {
       return katex.renderToString(math.trim(), { displayMode: true, throwOnError: false });
     } catch {
@@ -27,7 +39,7 @@ function renderMath(text: string): string {
   });
   
   // Inline math: $ ... $ (but not $$ or currency like $100)
-  text = text.replace(/\$([^\$\n]+?)\$/g, (match, math) => {
+  text = text.replace(/\$([^\$\n\u0000]+?)\$/g, (match, math) => {
     // Skip if it looks like currency
     if (/^\d/.test(math)) return match;
     try {
