@@ -15,8 +15,9 @@ transcription. 07-meeting-sample-transcript.txt provides a text alternative.
 recording and captions of the recipe app transcribing the recording's opening
 15 seconds, downloading that captured audio, and transcribing it as a file.
 
-06-mai-fleurs-wer.png is a capture of the FLEURS word error rate chart from
-https://microsoft.ai/models/mai-transcribe-2/, accessed November 23, 2026.
+06-mai-transcribe-2-5-fleurs-wer.png is a capture of the FLEURS word error
+rate chart from https://microsoft.ai/news/mai-transcribe-2-5/, accessed
+December 6, 2026.
 
 These Microsoft media assets retain their original reuse terms. The
 repository's software license does not replace those terms.
