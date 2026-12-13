@@ -328,9 +328,9 @@ class EndpointAndUploadTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "under 500 MB"):
                 app.validate_audio(str(oversized))
 
-        with self.assertRaisesRegex(ValueError, "uploaded"):
+        with self.assertRaisesRegex(ValueError, "recorded or attached"):
             app.validate_audio(str(Path(__file__).resolve()))
-        with self.assertRaisesRegex(ValueError, "uploaded"):
+        with self.assertRaisesRegex(ValueError, "recorded or attached"):
             app.validate_audio(str(MEDIA_DIR / "07-meeting-sample.m4a"))
 
     def test_two_hour_live_recording_and_upload_limit_preserve_the_original_file(self):
@@ -567,6 +567,13 @@ class TranscriptionTests(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(RuntimeError, r"invalid_type.*session\.audio\.input\.transcription\.language"):
+            asyncio.run(app._next_realtime_event(websocket))
+
+    def test_realtime_service_error_without_detail_suggests_settings(self):
+        websocket = Mock()
+        websocket.recv = AsyncMock(return_value=json.dumps({"type": "error"}))
+
+        with self.assertRaisesRegex(RuntimeError, r"^Speech error\. Check the deployment name and region\.$"):
             asyncio.run(app._next_realtime_event(websocket))
 
     def test_realtime_endpoint_and_auth_are_resource_scoped(self):
@@ -997,7 +1004,7 @@ class TranscriptionOptionTests(unittest.TestCase):
         two_word = "\n".join(f"Contoso {i}" for i in range(150))
         ga_two_word = app.file_definition("Clean", model=app.GA_MODEL, phrases=two_word)
         self.assertEqual(len(ga_two_word["phraseList"]["phrases"]), 150)
-        with self.assertRaisesRegex(ValueError, r"Welsh \(cy\) needs MAI-Transcribe-2.5"):
+        with self.assertRaisesRegex(ValueError, r"Welsh needs MAI-Transcribe-2\.5\. Change the model or language\."):
             app.file_definition("Clean", model=app.GA_MODEL, language="cy")
         with self.assertRaisesRegex(ValueError, "Serbian"):
             app.validate_language("sr")
@@ -1325,7 +1332,7 @@ class LiveMicrophoneTests(unittest.TestCase):
                 "wss://speech-resource.services.ai.azure.com/mai/v1/realtime?intent=transcription",
             )
             self.assertEqual(transcript, "Live speech.")
-            self.assertEqual(status, "Microphone transcription completed.")
+            self.assertEqual(status, "Live transcription complete.")
             self.assertEqual(
                 sum(message["type"] == "input_audio_buffer.commit" for message in sent),
                 1,
@@ -1496,7 +1503,7 @@ class LiveMicrophoneTests(unittest.TestCase):
             try:
                 self.assertEqual(len(sockets), 2)
                 self.assertEqual(text, "First hour.\n\nSecond hour.")
-                self.assertEqual(status, "Microphone transcription completed.")
+                self.assertEqual(status, "Live transcription complete.")
                 self.assertEqual([s.commits for s in sockets], [1, 1])
                 self.assertEqual(len(sockets[0].audio) + len(sockets[1].audio), 2880)
                 with wave.open(recording, "rb") as audio:
@@ -1528,7 +1535,7 @@ class LiveMicrophoneTests(unittest.TestCase):
             try:
                 self.assertEqual(len(sockets), 2)
                 self.assertEqual(text, "Before pause.\n\nAfter pause.")
-                self.assertEqual(status, "Microphone transcription completed.")
+                self.assertEqual(status, "Live transcription complete.")
                 self.assertEqual([socket.commits for socket in sockets], [1, 1])
                 with wave.open(recording, "rb") as audio:
                     self.assertEqual(audio.getnframes(), 960)
@@ -1599,7 +1606,7 @@ class LiveMicrophoneTests(unittest.TestCase):
                 # Captions after the break keep the resumed state instead of a generic status.
                 after_resume = published[published.index(app.SPEECH_RESUMED_STATUS) :]
                 self.assertGreaterEqual(after_resume.count(app.SPEECH_RESUMED_STATUS), 2)
-                self.assertNotIn("Live transcript updates are arriving.", after_resume)
+                self.assertNotIn("Listening…", after_resume)
                 self.assertTrue(all("connect" not in t.lower() for t, _s in statuses))
                 self.assertEqual(len(sockets), 2)
                 self.assertEqual(text, "Before drop.\n\nAfter outage.")
@@ -1663,7 +1670,7 @@ class LiveMicrophoneTests(unittest.TestCase):
                 await self._speak(handler, 2)
                 text, status, recording = await asyncio.wait_for(app.finish_live_recording("stopping"), timeout=2)
             try:
-                self.assertIn("Stopped before Speech reconnected", status)
+                self.assertIn("The transcript may end early", status)
                 self.assertTrue(text.startswith("Before drop."))
                 self.assertTrue(Path(recording).exists())
             finally:
@@ -1709,7 +1716,7 @@ class LiveMicrophoneTests(unittest.TestCase):
             )
             with patch.object(app, "finish_live_recording", new=AsyncMock(return_value=None)):
                 cancelled = await cancel("session")
-            self.assertEqual(cancelled[1], "Stopped before the live connection opened.")
+            self.assertEqual(cancelled[1], "Stopped before connecting.")
             self.assertTrue(cancelled[2]["interactive"])
             self.assertEqual(cancelled[0], app.gr.skip())
             with patch.object(app, "finish_live_recording", new=AsyncMock(return_value=("Late words", "Done", None))):
@@ -1756,7 +1763,7 @@ class LiveMicrophoneTests(unittest.TestCase):
 
                 pending = asyncio.create_task(consume())
                 await waiting.wait()
-                self.assertEqual(outputs[0][:3], ("", "Transcribing file...", ""))
+                self.assertEqual(outputs[0][:3], ("", "Transcribing file…", ""))
                 self.assertTrue(outputs[0][3]["visible"])
                 self.assertFalse(outputs[0][4]["visible"])
                 self.assertFalse(outputs[0][5]["visible"])
@@ -1802,6 +1809,13 @@ class LiveMicrophoneTests(unittest.TestCase):
         complete = app.WORKSPACE_JS.split("startsWith('File transcription complete')", 1)[1]
         self.assertIn("transcript.scrollTop = 0", complete.split("}, 200);", 1)[0])
 
+    def test_reconnecting_status_keeps_its_warning_style(self):
+        self.assertIn(
+            f"'speech-waiting', current === {json.dumps(app.SPEECH_WAITING_STATUS)},",
+            app.WORKSPACE_JS,
+        )
+        self.assertIn("#request-status.speech-waiting textarea", app.WORKSPACE_CSS)
+
     def test_live_updates_reach_the_transcript_component(self):
         async def run():
             demo = app.build_app()
@@ -1815,7 +1829,7 @@ class LiveMicrophoneTests(unittest.TestCase):
             )
             webrtc.handlers["ui-test"] = Mock()
             webrtc.set_additional_outputs("ui-test")(
-                app.AdditionalOutputs("Live words", "Live transcript updates are arriving.", True)
+                app.AdditionalOutputs("Live words", "Listening…", True)
             )
             updates = callback("ui-test", "Previous words", "Previous status")
             try:
@@ -1824,7 +1838,7 @@ class LiveMicrophoneTests(unittest.TestCase):
                     await anext(updates),
                     (
                         "Live words",
-                        "Live transcript updates are arriving.",
+                        "Listening…",
                         app.gr.update(interactive=False),
                     ),
                 )
@@ -2123,7 +2137,7 @@ class GradioMicrophoneTests(unittest.TestCase):
                     0.05,
                 ),
             ):
-                self.assertEqual(fns["start_gradio_microphone"](request)[1], "Connecting...")
+                self.assertEqual(fns["start_gradio_microphone"](request)[1], "Connecting…")
                 first = self.chunk()
                 await fns["stream_gradio_microphone"](first, *settings, request)
                 self.assertFalse(Path(first["path"]).exists())
@@ -2143,7 +2157,7 @@ class GradioMicrophoneTests(unittest.TestCase):
             try:
                 connect.assert_called_once()
                 self.assertEqual(result[0], "Live speech.")
-                self.assertEqual(result[1], "Microphone transcription completed.")
+                self.assertEqual(result[1], "Live transcription complete.")
                 self.assertEqual(
                     sum(message["type"] == "input_audio_buffer.commit" for message in sent),
                     1,

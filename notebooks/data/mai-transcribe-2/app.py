@@ -51,9 +51,7 @@ STREAM_FRAME_SAMPLES = STREAM_SAMPLE_RATE // 50
 STREAM_FRAME_BYTES = STREAM_FRAME_SAMPLES * 2
 # FastRTC counts live connections across all browser sessions on the server.
 LIVE_SESSION_LIMIT = 8
-LIVE_CONNECTION_FAILED = (
-    "Couldn't open the live connection. The browser and this app couldn't reach each other over WebRTC."
-)
+LIVE_CONNECTION_FAILED = "Couldn't open the live connection. Check the network and try again."
 LIVE_TIME_LIMIT_SECONDS = 2 * 60 * 60
 # MIC_TRANSPORT=gradio sends microphone chunks over Gradio's HTTP queue instead of WebRTC.
 MIC_TRANSPORTS = ("fastrtc", "gradio")
@@ -72,19 +70,12 @@ PENDING_AUDIO_BYTES = STREAM_SAMPLE_RATE * 2 * 30
 RECONNECT_DELAYS_SECONDS = (1, 2, 4, 8, 15)
 LIVE_RECONNECT_WAIT_SECONDS = 30
 LIVE_FINAL_TIMEOUT_SECONDS = 30
-SPEECH_WAITING_STATUS = (
-    "Speech connection lost. Retrying; captions are paused. Microphone audio that reaches the app is still saved."
-)
-SPEECH_RESUMED_STATUS = "Speech reconnected. The transcript may miss words from the interruption."
-GAP_COMPLETED_STATUS = (
-    "Microphone transcription completed. Speech was interrupted, so the transcript may "
-    "miss words; the recording has all audio the app received."
-)
-SPEECH_DNS_ERROR = (
-    "Couldn't find the Speech endpoint: the app server's DNS lookup failed, so nothing "
-    "was sent. Check the endpoint in Settings and the server's network, then retry."
-)
-UNEXPECTED_SPEECH_RESPONSE = "Speech returned an unexpected response; expected combinedPhrases text."
+SPEECH_WAITING_STATUS = "Speech disconnected. Reconnecting; your audio is still being saved."
+SPEECH_RESUMED_STATUS = "Speech reconnected. Some words may be missing."
+LIVE_COMPLETED_STATUS = "Live transcription complete."
+GAP_COMPLETED_STATUS = "Completed with gaps. The recording has all received audio."
+SPEECH_DNS_ERROR = "Endpoint not found; nothing was sent. Check the endpoint and network."
+UNEXPECTED_SPEECH_RESPONSE = "Speech returned an unexpected response."
 LIVE_NO_TRANSCRIPT_SECONDS = 10
 DATA_DIR = Path(__file__).resolve().parent
 # MAI-Transcribe-2 language codes from the Learn "Language support" table.
@@ -168,19 +159,16 @@ MAX_PHRASE_LENGTH = 100
 def validate_file_model(value: str) -> str:
     model = (value or "").strip() or PREVIEW_MODEL
     if model not in FILE_MODELS:
-        raise ValueError(f"Choose {PREVIEW_MODEL} or {GA_MODEL} for file transcription.")
+        raise ValueError(f"Choose {PREVIEW_MODEL} or {GA_MODEL}.")
     return model
 
 
 def validate_language(value: str, model: str = GA_MODEL) -> str:
     language = (value or "").strip()
     if language in PREVIEW_LANGUAGES and model != PREVIEW_MODEL:
-        raise ValueError(
-            f"{PREVIEW_LANGUAGES[language]} ({language}) needs {PREVIEW_MODEL} file transcription. "
-            "Choose another language or Auto-detect."
-        )
+        raise ValueError(f"{PREVIEW_LANGUAGES[language]} needs {PREVIEW_MODEL}. Change the model or language.")
     if language and language not in LANGUAGES and language not in PREVIEW_LANGUAGES:
-        raise ValueError("Choose a supported language, or leave Language on Auto-detect.")
+        raise ValueError("Choose a supported language or Auto-detect.")
     return language
 
 
@@ -198,7 +186,7 @@ def parse_phrases(value: str, model: str = PREVIEW_MODEL) -> list[str]:
     phrases = split_phrases(value)
     if len(phrases) > limit or any(len(p) > MAX_PHRASE_LENGTH for p in phrases):
         raise ValueError(
-            f"{model} accepts up to {limit:,} key phrases of up to {MAX_PHRASE_LENGTH} characters each."
+            f"{model} accepts up to {limit:,} key phrases, {MAX_PHRASE_LENGTH} characters each."
         )
     return phrases
 
@@ -330,10 +318,7 @@ def validate_endpoint(value: str) -> str:
         or parsed.query
         or parsed.fragment
     ):
-        raise ValueError(
-            "Check the endpoint in Settings. Use https://<resource>.services.ai.azure.com "
-            "or a Foundry project endpoint."
-        )
+        raise ValueError("Check the endpoint in Settings. Use the resource or project URL.")
     return f"https://{hostname}"
 
 
@@ -348,23 +333,23 @@ def _file_path(value: object) -> Path:
         return _file_path(value[0])
     if isinstance(value, (str, os.PathLike)):
         return Path(value)
-    raise ValueError("Add one audio file or record one clip before transcribing.")
+    raise ValueError("Attach an audio file first.")
 
 
 def validate_audio(value: object) -> Path:
     audio_path = _file_path(value).resolve(strict=True)
     permitted_roots = [Path(tempfile.gettempdir()).resolve()]
     if not any(audio_path == root or root in audio_path.parents for root in permitted_roots):
-        raise ValueError("The audio file must be recorded or uploaded in this app.")
+        raise ValueError("Use audio recorded or attached in this app.")
     if audio_path.suffix.lower() not in ALLOWED_EXTENSIONS:
         raise ValueError("Use a WAV, MP3, or FLAC audio file.")
     if not audio_path.is_file():
-        raise ValueError("The selected audio file is not available.")
+        raise ValueError("The audio file isn't available. Attach it again.")
     size = audio_path.stat().st_size
     if size >= MAX_UPLOAD_BYTES:
         raise ValueError(f"Audio files must be under {MAX_UPLOAD_BYTES // 1_000_000} MB.")
     if size == 0:
-        raise ValueError("The selected audio file is empty.")
+        raise ValueError("The audio file is empty.")
     try:
         duration = sf.info(str(audio_path)).duration
     except RuntimeError:
@@ -434,7 +419,7 @@ def transcribe_file(
                 allow_redirects=False,
             )
         if 300 <= response.status_code < 400:
-            raise RuntimeError("Speech returned an unexpected redirect. Check the resource endpoint.")
+            raise RuntimeError("Speech returned an unexpected redirect. Check the endpoint.")
         response.raise_for_status()
         # requests reports invalid JSON as a RequestException, which reads as a network failure.
         try:
@@ -461,7 +446,7 @@ def transcribe_file(
             raise ValueError(UNEXPECTED_SPEECH_RESPONSE)
         text = "\n".join(phrase["text"] for phrase in combined).strip()
     if not text:
-        raise ValueError("Speech returned no recognized words. Try a recording with audible speech.")
+        raise ValueError("No speech recognized in this audio.")
     return text
 
 
@@ -629,10 +614,10 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
             values = list(self.latest_args)
             self.latest_args = []
             if len(values) < 4:
-                raise ValueError("Enter the Speech endpoint and streaming settings.")
+                raise ValueError("Add the streaming endpoint and key in Settings.")
             self._webrtc_id = _webrtc_id(values[0])
             if not self._webrtc_id:
-                raise ValueError("The microphone session could not be identified.")
+                raise ValueError("Couldn't identify the microphone session. Try again.")
             with _LIVE_HANDLERS_LOCK:
                 _LIVE_HANDLERS[self._webrtc_id] = self
 
@@ -648,13 +633,13 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
             self._session = await self._open_session()
             self._schedule_rotation(self._session)
             self._notice_task = asyncio.create_task(self._notice_missing_transcript())
-            self._publish_update("", "Connected to Speech. Waiting for transcription.")
+            self._publish_update("", "Listening…")
         except (TypeError, ValueError, RuntimeError) as error:
             self._startup_error = str(error)
         except (WebSocketException, OSError, TimeoutError):
-            self._startup_error = "Couldn't connect. Check the endpoint, deployment, and key in Settings."
+            self._startup_error = "Couldn't connect. Check the endpoint, deployment, and key."
         except Exception:
-            # Any other failure must still end the "Connecting..." state.
+            # Any other failure must still end the "Connecting…" state.
             self._startup_error = "Couldn't start live transcription. Try again."
         finally:
             self.latest_args = []
@@ -665,7 +650,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
 
     async def _open_session(self) -> _LiveServiceSession:
         if self._settings is None:
-            raise RuntimeError("The MAI streaming session is not configured.")
+            raise RuntimeError("Speech isn't set up. Try again.")
         url, api_key, configuration = self._settings
         headers = _realtime_headers(api_key)
         websocket = await connect(
@@ -678,11 +663,11 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
         try:
             created = await _next_realtime_event(websocket)
             if created["type"] != "session.created":
-                raise RuntimeError("The MAI streaming service did not create a session.")
+                raise RuntimeError("Speech didn't start a session.")
             await websocket.send(configuration)
             updated = await _next_realtime_event(websocket)
             if updated["type"] != "session.updated":
-                raise RuntimeError("The MAI streaming service rejected the session setup.")
+                raise RuntimeError("Speech rejected the session. Check the deployment and language.")
         except BaseException:
             await _close_websocket(websocket)
             raise
@@ -706,7 +691,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
             if not (self._startup_error or self._receive_error or self._finalized or self._session is None):
                 self._publish_update(
                     self._transcript(),
-                    "No transcript yet. Check the microphone in Options and the streaming deployment in Settings.",
+                    "No transcript yet. Check the microphone and streaming deployment.",
                 )
 
     async def _receive_events(self, session: _LiveServiceSession) -> None:
@@ -732,7 +717,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
                 elif event_type == "conversation.item.input_audio_transcription.completed":
                     text = event.get("transcript")
                     if not isinstance(text, str):
-                        raise RuntimeError("The MAI streaming service returned no final transcript.")
+                        raise RuntimeError("Speech returned no final transcript.")
                     session.final = text
                     session.stable = text
                     session.interim = ""
@@ -740,7 +725,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
                         self._transcript_received.set()
                     session.done.set()
                     if self._finishing and session is self._session:
-                        self._publish_update(self._transcript(), "Microphone transcription completed.")
+                        self._publish_update(self._transcript(), LIVE_COMPLETED_STATUS)
                     return
         except asyncio.CancelledError:
             raise
@@ -753,7 +738,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
             TimeoutError,
         ) as error:
             session.error = (
-                str(error) if isinstance(error, RuntimeError) else "The MAI streaming connection ended unexpectedly."
+                str(error) if isinstance(error, RuntimeError) else "Speech disconnected unexpectedly."
             )
             session.done.set()
             if session is self._session and not (session.commit_sent or self._finishing or self._finalized):
@@ -765,7 +750,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
             return
         sample_rate, samples = frame
         if sample_rate != STREAM_SAMPLE_RATE:
-            self._receive_error = "Microphone audio could not be converted to 24 kHz."
+            self._receive_error = "Couldn't convert microphone audio to 24 kHz."
             self._publish_update(self._transcript(), self._receive_error)
             return
         pcm = np.ascontiguousarray(samples, dtype="<i2").reshape(-1).tobytes()
@@ -773,7 +758,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
             self._record(pcm)
         except (OSError, RuntimeError) as error:
             self._receive_error = (
-                str(error) if isinstance(error, RuntimeError) else "Could not save microphone audio on the server."
+                str(error) if isinstance(error, RuntimeError) else "Couldn't save the recording."
             )
             self._publish_update(self._transcript(), self._receive_error)
             return
@@ -782,8 +767,8 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
     def _record(self, pcm: bytes) -> None:
         if self._recorded_bytes + len(pcm) > MAX_RECORDING_BYTES:
             raise RuntimeError(
-                f"The recording reached its {LIVE_TIME_LIMIT_SECONDS // 3600}-hour limit. "
-                "Your transcript and audio are kept."
+                f"Reached the {LIVE_TIME_LIMIT_SECONDS // 3600}-hour limit. "
+                "The transcript and recording are kept."
             )
         if self._recording is None:
             self._recording_path = _new_recording_path()
@@ -839,7 +824,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
             return SPEECH_WAITING_STATUS
         if self._has_gap:
             return SPEECH_RESUMED_STATUS
-        return "Live transcript updates are arriving."
+        return "Listening…"
 
     def _publish_waiting(self) -> None:
         self._speech_waiting = True
@@ -875,7 +860,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
             if not interrupted:
                 self._publish_update(
                     self._transcript(),
-                    "Starting a new streaming session to continue past the 1-hour service limit.",
+                    "Renewing the session at the 1-hour limit…",
                 )
                 try:
                     previous.commit_sent = True
@@ -935,7 +920,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
             self._speech_waiting = False
             self._publish_update(
                 self._transcript(),
-                SPEECH_RESUMED_STATUS if interrupted else "Continuing in a new streaming session.",
+                SPEECH_RESUMED_STATUS if interrupted else "Session renewed. Listening…",
             )
             return
 
@@ -975,8 +960,7 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
                     except TimeoutError:
                         self._mark_gap()
                         raise RuntimeError(
-                            "Stopped before Speech reconnected. The end of the transcript "
-                            "may be missing; the recording has all audio the app received."
+                            "The transcript may end early. The recording has all received audio."
                         ) from None
                 session = self._session
                 if session is not None:
@@ -988,15 +972,15 @@ class MaiRealtimeStreamHandler(AsyncStreamHandler):
                 if self._receive_error:
                     raise RuntimeError(self._receive_error)
                 if session is None or session.final is None or not self._transcript():
-                    raise RuntimeError("The MAI streaming service returned no final transcript.")
+                    raise RuntimeError("Speech returned no final transcript.")
                 return self._transcript()
             except TimeoutError as error:
                 self._finish_error = (
-                    "The recording did not finish. Check your microphone and streaming deployment in Settings."
+                    "The recording didn't finish. Check the microphone and streaming deployment."
                 )
                 raise RuntimeError(self._finish_error) from error
             except (WebSocketException, OSError) as error:
-                self._finish_error = "The MAI streaming connection ended before the transcript finished."
+                self._finish_error = "Speech disconnected before the transcript finished."
                 raise RuntimeError(self._finish_error) from error
             except (ValueError, RuntimeError) as error:
                 self._finish_error = str(error)
@@ -1097,14 +1081,14 @@ async def finish_live_recording(value: object) -> tuple[str, str, str] | None:
         return None
     try:
         transcript = await handler.finish_recording()
-        status = "Microphone transcription completed."
+        status = LIVE_COMPLETED_STATUS
     except (ValueError, RuntimeError) as error:
         transcript = handler._transcript()
         status = str(error)
     finally:
         recording = handler.take_recording()
         _forget_live_handler(identifier, handler)
-    if handler._has_gap and status == "Microphone transcription completed.":
+    if handler._has_gap and status == LIVE_COMPLETED_STATUS:
         status = GAP_COMPLETED_STATUS
     return transcript, status, recording
 
@@ -1190,7 +1174,7 @@ def _take_gradio_chunk(
     try:
         samples, sample_rate = sf.read(str(path), dtype="int16", always_2d=False)
     except (RuntimeError, ValueError, OSError) as error:
-        raise ValueError("A microphone audio chunk could not be decoded.") from error
+        raise ValueError("Couldn't decode microphone audio.") from error
     finally:
         path.unlink(missing_ok=True)
         try:
@@ -1213,7 +1197,7 @@ class GradioMicrophoneSession:
         self.handler = MaiRealtimeStreamHandler()
         self.handler.set_args([self.identifier, *settings])
         self.text = ""
-        self.status = "Connecting..."
+        self.status = "Connecting…"
         self.error = ""
         self.input_rate = 0
         self.last_chunk_at = asyncio.get_running_loop().time()
@@ -1234,9 +1218,9 @@ class GradioMicrophoneSession:
         if samples.ndim == 2:
             samples = samples.astype(np.int32).mean(axis=1).astype(np.int16)
         if samples.ndim != 1 or sample_rate <= 0:
-            raise ValueError("The microphone audio format is not supported.")
+            raise ValueError("This microphone's audio format isn't supported.")
         if self.input_rate and self.input_rate != sample_rate:
-            raise ValueError("The microphone sample rate changed during the recording.")
+            raise ValueError("The microphone's sample rate changed. Start a new recording.")
         self.input_rate = sample_rate
         if not samples.size:
             return
@@ -1256,10 +1240,7 @@ class GradioMicrophoneSession:
             self._chunks.put_nowait(pcm)
         except asyncio.QueueFull:
             self.handler._mark_gap()
-            raise RuntimeError(
-                "Speech is not keeping up with the microphone. Stop the recording; "
-                "the transcript and recording may miss audio."
-            ) from None
+            raise RuntimeError("Speech fell behind the microphone. Stop recording; audio may be missing.") from None
 
     def fail(self, message: str) -> None:
         self.error = message
@@ -1350,9 +1331,9 @@ async def _next_realtime_event(websocket: ClientConnection, *, timeout: float | 
         async with asyncio.timeout(timeout):
             event = json.loads(await websocket.recv())
     except TimeoutError as error:
-        raise RuntimeError("The MAI streaming preview did not respond in time.") from error
+        raise RuntimeError("Speech didn't respond in time. Try again.") from error
     if not isinstance(event, dict) or not isinstance(event.get("type"), str):
-        raise TypeError("The MAI streaming preview returned an invalid event.")
+        raise TypeError("Speech sent an invalid response.")
     if event["type"] in (
         "error",
         "conversation.item.input_audio_transcription.failed",
@@ -1365,10 +1346,9 @@ async def _next_realtime_event(websocket: ClientConnection, *, timeout: float | 
             detail = f" ({code})"
         if isinstance(parameter, str) and re.fullmatch(r"[A-Za-z0-9._\[\]-]{1,128}", parameter):
             detail += f" for {parameter}"
-        raise RuntimeError(
-            f"The MAI streaming preview returned an error{detail}. "
-            "Check the deployment name, region, and preview access."
-        )
+        if not detail:
+            raise RuntimeError("Speech error. Check the deployment name and region.")
+        raise RuntimeError(f"Speech error{detail}.")
     return event
 
 
@@ -1412,7 +1392,7 @@ async def submit_attached_file(
     phrases: str = "",
     model: str = PREVIEW_MODEL,
 ) -> AsyncIterator[tuple[str, str]]:
-    yield "", "Transcribing file. Changing files does not cancel a sent request."
+    yield "", "Transcribing file…"
     try:
         text = await asyncio.to_thread(
             transcribe_file,
@@ -1427,17 +1407,17 @@ async def submit_attached_file(
             phrases=phrases,
         )
     except requests.Timeout:
-        yield "", "The Speech request timed out. It might still be billable; check the resource before retrying."
+        yield "", "Speech timed out. The request may still be billed; check usage before retrying."
     except requests.HTTPError as error:
         status_code = error.response.status_code if error.response is not None else "unknown"
         yield "", (
-            f"Speech returned HTTP {status_code} for {validate_file_model(model)}. "
-            "Check the endpoint, credentials, region, and model access."
+            f"{validate_file_model(model)} returned HTTP {status_code}. "
+            "Check the endpoint, key, and region."
         )
     except requests.RequestException:
-        yield "", "Could not reach the Speech endpoint. Review the request status before retrying."
+        yield "", "Couldn't reach Speech. Check the network before retrying."
     except (FileNotFoundError, PermissionError):
-        yield "", "The selected audio file is no longer available. Upload or select it again."
+        yield "", "The audio file isn't available. Attach it again."
     except (ValueError, RuntimeError) as error:
         yield "", str(error)
     else:
@@ -1859,7 +1839,7 @@ WORKSPACE_JS = """() => {
                 super(...args);
                 livePeer = this;
                 // FastRTC only toasts a failed connection; the server never hears
-                // about it, so the status would stay "Connecting...".
+                // about it, so the status would stay "Connecting…".
                 this.addEventListener('connectionstatechange', () => {
                     if (this === livePeer && this.connectionState === 'failed') {
                         livePeer = null;
@@ -1919,8 +1899,7 @@ WORKSPACE_JS = """() => {
             'Live streaming accepts only Language. These options apply when you attach '
             + 'and submit a file.', fileDoc + '#use-a-mai-transcribe-model'],
         ['file-style', 'Transcription style',
-            "File transcription only. Clean, this app's default, removes disfluencies such as "
-            + '"um". Verbatim, the API default, keeps them. Live streaming has no style option.',
+            'File transcription only. Clean removes fillers like "um"; Verbatim keeps them.',
             fileDoc + '#use-a-mai-transcribe-model'],
         ['option-diarization', 'Speaker labels',
             'File transcription only. Adds Speaker 1, Speaker 2, and so on with start times. '
@@ -2261,7 +2240,7 @@ WORKSPACE_JS = """() => {
         if (current === lastStatus) return;
         lastStatus = current;
         document.getElementById('request-status')?.classList.toggle(
-            'speech-waiting', current.startsWith('Speech connection lost'),
+            'speech-waiting', current === __SPEECH_WAITING_STATUS__,
         );
         if (current.startsWith('Transcribing file')) {
             // On narrow screens the options panel overlays the transcript; close
@@ -2326,7 +2305,7 @@ WORKSPACE_JS = """() => {
                     if (feedback) feedback.textContent = '';
                 }, 1600);
             } catch {
-                showStatus('Could not copy. Select the transcript and copy it manually.');
+                showStatus("Couldn't copy. Select the text and copy it manually.");
             }
         }
         if (event.target.closest?.('#download-recording')) {
@@ -2351,7 +2330,7 @@ WORKSPACE_JS = """() => {
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
             } catch {
-                showStatus('Could not download. Try again before clearing the result.');
+                showStatus("Couldn't download. Try again before clearing.");
             }
         }
     });
@@ -2377,8 +2356,8 @@ WORKSPACE_JS = """() => {
             const peer = livePeer;
             const opening = peer && peer.connectionState !== 'connected';
             // Before the first server update, FastRTC never sends the event that
-            // finalizes the recording, so the status would stay "Connecting...".
-            const silent = field('request-status')?.value === 'Connecting...';
+            // finalizes the recording, so the status would stay "Connecting…".
+            const silent = field('request-status')?.value === 'Connecting…';
             if (opening) {
                 // FastRTC 0.0.34 handles Stop while connecting as a second start.
                 // Report "disconnected" so FastRTC closes this attempt and shows Record.
@@ -2399,7 +2378,7 @@ WORKSPACE_JS = """() => {
         // The attachment is disabled while a live recording runs; never block Stop.
         if (mic && document.querySelector('#audio-attachment textarea')?.disabled) return;
         const problem = mic
-            ? missing('MAI-Transcribe-2-Streaming', 'live-endpoint', 'live-key')
+            ? missing('streaming', 'live-endpoint', 'live-key')
             : missing('file transcription', 'batch-endpoint', 'batch-key');
         if (!problem) {
             document.getElementById('request-status')?.classList.remove('needs-settings');
@@ -2412,7 +2391,9 @@ WORKSPACE_JS = """() => {
     }, true);
 }""".replace("__MAX_PREVIEW_PHRASES__", f"{MAX_PHRASES[PREVIEW_MODEL]:,}").replace(
     "__MAX_GA_PHRASES__", str(MAX_PHRASES[GA_MODEL])
-).replace("__MAX_PHRASE_LENGTH__", str(MAX_PHRASE_LENGTH)).replace("__GA_MODEL__", GA_MODEL)
+).replace("__MAX_PHRASE_LENGTH__", str(MAX_PHRASE_LENGTH)).replace("__GA_MODEL__", GA_MODEL).replace(
+    "__SPEECH_WAITING_STATUS__", json.dumps(SPEECH_WAITING_STATUS)
+)
 
 
 def build_deployment_script(
@@ -2483,7 +2464,7 @@ def build_app(transport: str | None = None) -> gr.Blocks:
         )
         yield (
             "",
-            "Transcribing file...",
+            "Transcribing file…",
             "",
             *result_action_updates("", ready=False, clearable=True),
         )
@@ -2509,7 +2490,7 @@ def build_app(transport: str | None = None) -> gr.Blocks:
         discard_session_recording(_session_hash(request))
         return (
             "",
-            "Connecting...",
+            "Connecting…",
             gr.update(interactive=False),
             "",
             *result_action_updates("", ready=False),
@@ -2537,7 +2518,7 @@ def build_app(transport: str | None = None) -> gr.Blocks:
     async def cancel_microphone(session_id: str, request: gr.Request | None = None):
         return await end_unopened(
             session_id,
-            "Stopped before the live connection opened.",
+            "Stopped before connecting.",
             request,
         )
 
@@ -2579,7 +2560,7 @@ def build_app(transport: str | None = None) -> gr.Blocks:
             if path.is_file():
                 _take_gradio_chunk(path, microphone, demo)
             if full and not stopped:
-                return gr.skip(), "Too many live recordings are running. Try again later."
+                return gr.skip(), "Too many live recordings. Try again later."
             return gr.skip(), gr.skip()
         if session is None:
             session = GradioMicrophoneSession([endpoint_value, deployment_value, key_value, language_value])
@@ -2593,7 +2574,7 @@ def build_app(transport: str | None = None) -> gr.Blocks:
             session.fail(
                 str(error)
                 if isinstance(error, (ValueError, RuntimeError))
-                else "Microphone audio could not be converted to 24 kHz."
+                else "Couldn't convert microphone audio to 24 kHz."
             )
             session.take_update()
             return gr.skip(), session.status
@@ -2621,7 +2602,7 @@ def build_app(transport: str | None = None) -> gr.Blocks:
         if session is None:
             return (
                 gr.skip(),
-                "Stopped before any microphone audio arrived.",
+                "Stopped before any audio arrived.",
                 gr.update(interactive=True),
                 *(gr.skip(),) * 4,
             )
