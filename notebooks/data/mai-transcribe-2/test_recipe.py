@@ -107,7 +107,8 @@ class FixtureTests(unittest.TestCase):
     def test_notebook_app_launch_does_not_require_sample_setup(self):
         demo = Mock()
         build_app = Mock(return_value=demo)
-        fake_app = SimpleNamespace(MAX_UPLOAD_BYTES=12345, build_app=build_app)
+        icon = Path("icon.svg")
+        fake_app = SimpleNamespace(APP_ICON=icon, MAX_UPLOAD_BYTES=12345, build_app=build_app)
         namespace = {}
         with (
             chdir(NOTEBOOK_DIR),
@@ -123,8 +124,18 @@ class FixtureTests(unittest.TestCase):
         self.assertIs(namespace["demo"], demo)
         self.assertTrue(demo.launch.call_args.kwargs["inline"])
         self.assertFalse(demo.launch.call_args.kwargs["share"])
+        self.assertTrue(demo.launch.call_args.kwargs["pwa"])
+        self.assertIs(demo.launch.call_args.kwargs["favicon_path"], icon)
         cell_ids = [cell.id for cell in NOTEBOOK.cells]
         self.assertLess(cell_ids.index("launch-app"), cell_ids.index("prepare-audio"))
+
+    def test_script_launch_is_an_installable_app_with_its_icon(self):
+        demo = Mock()
+        with patch.object(app, "build_app", return_value=demo), patch.dict(os.environ, {}, clear=True):
+            app.main()
+        self.assertTrue(demo.launch.call_args.kwargs["pwa"])
+        self.assertEqual(demo.launch.call_args.kwargs["favicon_path"], app.APP_ICON)
+        self.assertTrue(app.APP_ICON.is_file())
 
     def test_notebook_transcribe_sends_definition_and_rejects_redirect(self):
         response = Mock(status_code=200)

@@ -46,6 +46,7 @@ API_VERSION = "2025-10-15"
 MAX_UPLOAD_BYTES = 500_000_000
 MAX_AUDIO_SECONDS = 5 * 60 * 60
 ALLOWED_EXTENSIONS = {".wav", ".mp3", ".flac"}
+APP_ICON = Path(__file__).with_name("icon.svg")
 STREAM_SAMPLE_RATE = 24000
 STREAM_FRAME_SAMPLES = STREAM_SAMPLE_RATE // 50
 STREAM_FRAME_BYTES = STREAM_FRAME_SAMPLES * 2
@@ -3243,6 +3244,8 @@ def main() -> None:
         share=False,
         show_error=False,
         max_file_size=MAX_UPLOAD_BYTES,
+        favicon_path=APP_ICON,
+        pwa=True,
     )
 
 
