@@ -220,6 +220,44 @@ demo.launch(
 )
 ```
 
+### Host the app on Azure (optional)
+
+The installed app works only while this notebook's kernel runs. To keep the
+app available, deploy it to Azure Container Apps. With the
+[Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd),
+one command does this: `azd up`.
+
+1. Open a terminal in the Forgebook `notebooks/` folder. Go to the app folder:
+
+   ```bash
+   cd data/mai-transcribe-2
+   ```
+
+2. Sign in to Azure:
+
+   ```bash
+   azd auth login
+   ```
+
+3. Deploy the app:
+
+   ```bash
+   azd up
+   ```
+
+   `azd up` asks for an environment name, a subscription, and a region. Then
+   it creates the resources, builds the image in Azure, and shows the app
+   URL.
+
+4. Open the URL. Then install the app from the address bar.
+
+- The deployment keeps no endpoints or keys. Each user enters their own in
+  **Settings**.
+- Anyone with the URL can open the app. Share the URL only with people you
+  trust.
+- The app scales to zero when no one uses it.
+- To delete the resources, run `azd down`.
+
 ## Explore the APIs with the sample
 
 The walkthrough and saved results show the sample without requiring you to
