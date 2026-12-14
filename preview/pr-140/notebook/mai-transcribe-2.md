@@ -49,8 +49,7 @@ MAI-Transcribe-2 and costs $0.10 per audio hour.
 
 Preview features
 aren't recommended for production workloads. Read the
-[MAI-Transcribe-2.5 announcement](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/mai-transcribe-2-5-1-on-multilingual-accuracy-and-speed-at-0-10-per-hour-of-audi/4578746/),
-the [Microsoft AI overview](https://microsoft.ai/news/mai-transcribe-2-5/), and
+[MAI-Transcribe-2.5 announcement](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/mai-transcribe-2-5-1-on-multilingual-accuracy-and-speed-at-0-10-per-hour-of-audi/4578746/) and
 the [MAI-Transcribe reference](https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe).
 The app defaults to MAI-Transcribe-2.5; select MAI-Transcribe-2 under
 **Model** in **Options** to use the GA model.
@@ -93,18 +92,19 @@ Estimated time, approximate:
   or later and Jupyter. Its `data/mai-transcribe-2/` folder contains the app, the
   sample recording, and the dependencies.
 - [Create a Microsoft Foundry resource for Speech](https://learn.microsoft.com/azure/ai-services/multi-service-resource?pivots=azportal)
-  or use one you already have. For file transcription, choose a region
-  marked as supported in the **Transcribe with MAI-Transcribe** column
-  of the [Speech service regions table](https://learn.microsoft.com/azure/ai-services/speech-service/regions?tabs=llmspeech).
-  The currently listed resource regions are `centralindia`, `centralus`, `eastus`,
-  `northeurope`, `southeastasia`, `swedencentral`, `westeurope`, `westus`, and
-  `westus2`. For live transcription, deploy MAI-Transcribe-2-Streaming and
-  follow its [availability guide](https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming#availability-and-regions),
+  or use one you already have. The file and live paths each need an endpoint
+  and API key; both can use the same resource when its region supports both.
+- For file transcription, choose a region marked as supported in the
+  **Transcribe with MAI-Transcribe** column of the
+  [Speech service regions table](https://learn.microsoft.com/azure/ai-services/speech-service/regions?tabs=llmspeech).
+  The currently listed resource regions are `centralindia`, `centralus`,
+  `eastus`, `northeurope`, `southeastasia`, `swedencentral`, `westeurope`,
+  `westus`, and `westus2`.
+- For live transcription, deploy MAI-Transcribe-2-Streaming and follow its
+  [availability guide](https://learn.microsoft.com/azure/ai-services/speech-service/mai-transcribe-2-streaming#availability-and-regions),
   which lists `centralus`, `eastus2`, `southeastasia`, and `swedencentral` as
-  serving regions. This streaming serving-region list is distinct from the
-  file model's resource-region list.
-  Each path needs its endpoint and API key; both models can use the same
-  resource when its region supports both.
+  serving regions. This list is different from the file model's resource
+  regions.
 
 > **Authentication:** MAI-Transcribe models support both API keys and keyless
 > Microsoft Entra ID authentication. This recipe uses API keys only for
@@ -154,37 +154,37 @@ Don't print or share keys, enable shell tracing, or save keys in the notebook.
 > [current pricing](https://azure.microsoft.com/pricing/details/ai-foundry-models/microsoft/)
 > before submitting audio.
 
-Install the app dependencies and PyAV, which prepares the sample recording for
-the optional API examples.
+Install the app dependencies. They include PyAV, which converts microphone
+audio for the app and the sample recording for the optional API examples.
 
 ```python
-%pip install -r data/mai-transcribe-2/requirements.txt av
+%pip install -r data/mai-transcribe-2/requirements.txt
 ```
 
 **Expected output:** pip reports installed or already-satisfied packages.
 
 ## Launch the local Gradio app
 
-Run the next cell to launch the app inline in the notebook; Gradio also
-provides a local URL if you prefer a separate browser tab. To keep the app on
-your desktop, open the local URL in Microsoft Edge or Google Chrome and install
-it from the address bar. The installed app opens in its own window and works
-while this notebook's kernel is running. Open **Settings**
-on the left. The next cell displays the app and a local URL. Under **Model
-configuration**, enter the endpoint and API key for the model you want to
-use. If your streaming deployment has a custom name, enter that name under
+Run the next cell. It shows the app in the notebook and gives a local URL
+that you can also open in a browser tab. To keep the app on your desktop,
+open the local URL in Microsoft Edge or Google Chrome, then install it from
+the address bar. The installed app opens in its own window and works while
+this notebook's kernel is running.
+
+In the app, open **Settings** on the left. Under **Model configuration**,
+enter the endpoint and API key for each model that you use. If your
+streaming deployment has a custom name, enter that name under
 **MAI-Transcribe-2-Streaming**.
 
 - Live speech: select the microphone, wait for the connection, and speak.
   Stop to finish the transcript. Select **Download recording** to save a WAV
   that you can also submit as a file.
-- Recorded audio: attach a WAV, MP3, or FLAC file under 500 MB
-  (500,000,000 bytes) and under 5 hours, the fast transcription
-  [file limits](https://learn.microsoft.com/azure/ai-services/speech-service/speech-services-quotas-and-limits).
+- Recorded audio: attach a WAV, MP3, or FLAC file under 250 MB
+  (250,000,000 bytes) and under 2 hours, the MAI-Transcribe
+  [file limits](https://learn.microsoft.com/rest/api/speechtotext/transcriptions/transcribe).
   The app checks both before it sends a request. For the 24-kHz mono, 16-bit
-  WAV that this app records, 500 MB comes first, at about 2 hours 53 minutes,
-  so a full 2-hour live recording (about 345.6 MB) uploads without
-  compression. Compressed files such as MP3 usually reach 5 hours first.
+  WAV that this app records, 250 MB comes first, at about 1 hour 27 minutes.
+  Compressed files such as MP3 usually reach 2 hours first.
   **Options** opens on the right when you attach a file. Under **Model**, keep
   **MAI-Transcribe-2.5 (Preview)** or select **MAI-Transcribe-2 (GA)**, then
   choose **Speaker labels**, **Word** timestamps, or **Key phrases** such as
@@ -270,12 +270,11 @@ Realtime API for streaming. Outputs can vary between runs.
 - The examples use API keys, like the app. Set `MAI_API_KEY` to the
   **Project API key** from the Foundry portal **Home** page. If
   streaming uses another resource, also set `MAI_STREAMING_API_KEY`.
-- Set `MAI_ENDPOINT` to the Foundry resource endpoint,
-  `https://<resource-name>.services.ai.azure.com`: the **Project endpoint**
-  without `/api/projects/<project>`.
+- Set `MAI_ENDPOINT` to the **Project endpoint** or the resource endpoint,
+  `https://<resource-name>.services.ai.azure.com`.
 - For the streaming example, deploy MAI-Transcribe-2-Streaming. If its
   deployment name differs, set `MAI_STREAMING_DEPLOYMENT`; if it's on another
-  resource, set `MAI_STREAMING_ENDPOINT` to that resource's base endpoint.
+  resource, set `MAI_STREAMING_ENDPOINT` to that resource's endpoint.
   Use the portal or CLI steps above to find these values.
 
 The examples use the [fast transcription REST API](https://learn.microsoft.com/rest/api/speechtotext/transcriptions/transcribe)
@@ -291,6 +290,7 @@ the conversion and shortens printed transcript lines.
 ```python
 import json
 import os
+import re
 import sys
 import wave
 from pathlib import Path
@@ -331,15 +331,19 @@ def resource_root(variable):
     value = os.environ[variable].strip()
     parsed = urlsplit(value)
     host = parsed.hostname or ""
+    # Speech calls use the resource root, so a Foundry project endpoint resolves to it.
+    project_path = host.endswith(".services.ai.azure.com") and re.fullmatch(
+        r"/api/projects/[A-Za-z0-9][A-Za-z0-9_.-]*/?", parsed.path
+    )
     if (
         parsed.scheme != "https"
         or parsed.netloc.lower() != host
-        or parsed.path not in ("", "/")
+        or (parsed.path not in ("", "/") and not project_path)
         or parsed.query
         or parsed.fragment
         or not host.endswith((".services.ai.azure.com", ".cognitiveservices.azure.com"))
     ):
-        raise ValueError(f"{variable} must be an HTTPS Foundry resource endpoint.")
+        raise ValueError(f"{variable} must be an HTTPS Foundry resource or project endpoint.")
     return f"https://{host}"
 
 
