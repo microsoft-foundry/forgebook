@@ -26,6 +26,8 @@ import nbformat
 import numpy as np
 import requests
 from recipe_helpers import excerpt, prepare_recording
+from websockets.datastructures import Headers
+from websockets.http11 import Response
 
 NOTEBOOK_DIR = Path(__file__).resolve().parents[2]
 SLUG = "mai-transcribe-2"
@@ -673,12 +675,16 @@ class TranscriptionTests(unittest.TestCase):
         )
         self.assertNotIn("examples", elem_ids)
         self.assertNotIn("Included sample", labels)
-        self.assertNotIn("audio", component_types)
+        # The microphone recorder is the only audio component; there is no sample player.
+        self.assertEqual(
+            [c["props"].get("elem_id") for c in config["components"] if c["type"] == "audio"],
+            ["live-mic-stream"],
+        )
         self.assertNotIn("tabitem", component_types)
         self.assertTrue(
             {
                 "transcript",
-                "live-mic",
+                "live-mic-stream",
                 "audio-attachment",
                 "file-submit",
                 "copy-transcript",
@@ -728,7 +734,7 @@ class TranscriptionTests(unittest.TestCase):
         config = demo.get_config_file()
         ids = {c["props"].get("elem_id"): c["id"] for c in config["components"]}
         box = next(c for c in config["components"] if c["id"] == ids["option-phrases"])
-        self.assertIn("10,000", box["props"]["placeholder"])
+        self.assertEqual(box["props"]["max_length"], 10_000 * (app.MAX_PHRASE_LENGTH + 1))
         dep = next(d for d in config["dependencies"] if (ids["batch-model"], "change") in d["targets"])
         self.assertEqual(dep["outputs"], [ids["option-phrases"]])
         handler = demo.fns[dep["id"]].fn
@@ -736,12 +742,10 @@ class TranscriptionTests(unittest.TestCase):
         with patch.object(app.gr, "Warning") as warning:
             ga = handler(app.GA_MODEL, over_ga)
             self.assertEqual(ga["max_length"], 200 * (app.MAX_PHRASE_LENGTH + 1))
-            self.assertIn("Up to 200 phrases", ga["placeholder"])
             warning.assert_called_once()
             self.assertIn("Remove 1 before", warning.call_args.args[0])
             preview = handler(app.PREVIEW_MODEL, over_ga)
             self.assertEqual(preview["max_length"], 10_000 * (app.MAX_PHRASE_LENGTH + 1))
-            self.assertIn("Up to 10,000 phrases", preview["placeholder"])
             warning.assert_called_once()
 
     def test_preview_only_languages_show_a_persistent_language_note(self):
@@ -1160,847 +1164,338 @@ class TranscriptionOptionTests(unittest.TestCase):
         asyncio.run(run())
 
 
-class LiveMicrophoneTests(unittest.TestCase):
+LIVE_SETTINGS = ["https://speech-resource.services.ai.azure.com", "", "private-key", ""]
+KEY_REJECTED_STATUS = "Speech rejected the key. Check the API key in Settings."
+
+
+def fake_speech_service(transcripts=("Live speech.",), *, connect_errors=(), drop_on_send=None, stall_on_send=None):
+    """Fake MAI streaming service: socket N captions and finalizes transcripts[N]."""
+    sockets = []
+    errors = list(connect_errors)
+
+    class FakeWebSocket:
+        def __init__(self):
+            self.index = len(sockets)
+            self.events = asyncio.Queue()
+            self.events.put_nowait({"type": "session.created"})
+            self.sent = []
+            self.audio = bytearray()
+            self.commits = 0
+            self.closed = False
+
+        async def recv(self):
+            event = await self.events.get()
+            if isinstance(event, BaseException):
+                raise event
+            return json.dumps(event)
+
+        async def send(self, payload):
+            message = json.loads(payload)
+            if message["type"] == "input_audio_buffer.append" and drop_on_send == self.index:
+                raise OSError("network dropped")
+            if message["type"] == "input_audio_buffer.append" and stall_on_send == self.index:
+                await asyncio.Event().wait()
+            self.sent.append(message)
+            if message["type"] == "session.update":
+                self.events.put_nowait({"type": "session.updated"})
+            elif message["type"] == "input_audio_buffer.append":
+                if not self.audio:
+                    self.events.put_nowait(
+                        {
+                            "type": "conversation.item.input_audio_transcription.delta",
+                            "delta": transcripts[self.index],
+                        }
+                    )
+                self.audio.extend(base64.b64decode(message["audio"]))
+            elif message["type"] == "input_audio_buffer.commit":
+                self.commits += 1
+                self.events.put_nowait(
+                    {
+                        "type": "conversation.item.input_audio_transcription.completed",
+                        "transcript": transcripts[self.index],
+                    }
+                )
+
+        async def close(self):
+            self.closed = True
+
+    async def connect(*_args, **_kwargs):
+        error = errors.pop(0) if errors else None
+        if error is not None:
+            raise error
+        socket = FakeWebSocket()
+        sockets.append(socket)
+        return socket
+
+    return sockets, AsyncMock(side_effect=connect)
+
+
+def rejected(status_code):
+    return app.InvalidStatus(Response(status_code, "Rejected", Headers()))
+
+
+def speech(seconds, rate=app.STREAM_SAMPLE_RATE):
+    return np.full(int(rate * seconds), 1200, dtype=np.int16)
+
+
+async def until(predicate, timeout=1.0):
+    async def wait():
+        while not predicate():
+            await asyncio.sleep(0.005)
+
+    await asyncio.wait_for(wait(), timeout)
+
+
+class LiveTranscriptionTests(unittest.TestCase):
+    def test_recording_streams_24khz_audio_and_commits_once(self):
+        async def run():
+            sockets, connect = fake_speech_service()
+            with patch.object(app, "connect", new=connect):
+                live = app.LiveTranscription(
+                    ["https://speech-resource.cognitiveservices.azure.com", "", "private-key", ""]
+                )
+                # Half a second of 48 kHz stereo from the browser becomes 24 kHz mono.
+                live.add_audio(48000, np.full((24000, 2), 1200, dtype=np.int16))
+                text, status, recording = await live.finish()
+            self.addCleanup(app._delete_recording, recording)
+            self.assertEqual((text, status), ("Live speech.", app.LIVE_COMPLETED_STATUS))
+            self.assertEqual(
+                connect.call_args.args[0],
+                "wss://speech-resource.services.ai.azure.com/mai/v1/realtime?intent=transcription",
+            )
+            self.assertEqual(connect.call_args.kwargs["additional_headers"], {"api-key": "private-key"})
+            sent = sockets[0].sent
+            configuration = sent[0]["session"]["audio"]["input"]
+            self.assertEqual(configuration["format"], {"type": "audio/pcm", "rate": 24000})
+            self.assertEqual(configuration["transcription"]["model"], app.STREAMING_MODEL)
+            appends = [base64.b64decode(message["audio"]) for message in sent if message["type"].endswith("append")]
+            self.assertTrue(all(len(chunk) <= app.STREAM_FRAME_BYTES for chunk in appends))
+            self.assertEqual([message["type"] for message in sent].count("input_audio_buffer.commit"), 1)
+            with wave.open(recording, "rb") as audio:
+                self.assertEqual((audio.getnchannels(), audio.getsampwidth(), audio.getframerate()), (1, 2, 24000))
+                self.assertAlmostEqual(audio.getnframes(), 12000, delta=64)
+                self.assertEqual(audio.readframes(audio.getnframes()), b"".join(appends))
+            self.assertTrue(sockets[0].closed)
+
+        asyncio.run(run())
+
     def test_silence_does_not_end_the_live_session(self):
         async def run():
-            events = asyncio.Queue()
-
-            class FakeWebSocket:
-                async def recv(self):
-                    return json.dumps(await events.get())
-
-            handler = app.MaiRealtimeStreamHandler()
-            session = app._LiveServiceSession(FakeWebSocket())
-            handler._session = session
+            _, connect = fake_speech_service()
             original_timeout = asyncio.timeout
 
             def shorten_response_timeout(seconds):
                 return original_timeout(0.01 if seconds == 30 else seconds)
 
-            with patch.object(app.asyncio, "timeout", side_effect=shorten_response_timeout):
-                receiver = asyncio.create_task(handler._receive_events(session))
-                await asyncio.sleep(0.04)
-                self.assertFalse(receiver.done())
-                events.put_nowait(
-                    {
-                        "type": "conversation.item.input_audio_transcription.completed",
-                        "transcript": "Speech after a pause.",
-                    }
-                )
-                await asyncio.wait_for(receiver, timeout=1)
-
-            self.assertEqual(session.final, "Speech after a pause.")
-            self.assertEqual(handler._receive_error, "")
+            with (
+                patch.object(app, "connect", new=connect),
+                patch.object(app.asyncio, "timeout", side_effect=shorten_response_timeout),
+            ):
+                live = app.LiveTranscription(LIVE_SETTINGS)
+                await until(lambda: live.status == "Listening…")
+                await asyncio.sleep(0.05)
+                self.assertEqual(live.error, "")
+                result = await live.finish()
+            self.assertEqual(result, ("Live speech.", app.LIVE_COMPLETED_STATUS, ""))
 
         asyncio.run(run())
 
     def test_missing_transcript_shows_guidance_and_later_recovers(self):
-        async def run_case(transcript_arrives_early):
-            events = asyncio.Queue()
-            events.put_nowait({"type": "session.created"})
+        async def run(audio_first):
+            _, connect = fake_speech_service()
+            with patch.object(app, "connect", new=connect), patch.object(app, "LIVE_NO_TRANSCRIPT_SECONDS", 0.05):
+                live = app.LiveTranscription(LIVE_SETTINGS)
+                if audio_first:
+                    live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                    await asyncio.sleep(0.1)
+                    self.assertEqual(live.status, "Listening…")
+                else:
+                    await until(lambda: live.status.startswith("No transcript yet"))
+                    self.assertIn("deployment", live.status)
+                    self.assertEqual(live.error, "")
+                    live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                    await until(lambda: live.status == "Listening…")
+                self.assertEqual(live.text, "Live speech.")
+                text, status, recording = await live.finish()
+            app._delete_recording(recording)
+            self.assertEqual((text, status), ("Live speech.", app.LIVE_COMPLETED_STATUS))
 
-            class FakeWebSocket:
-                async def recv(self):
-                    return json.dumps(await events.get())
+        for audio_first in (False, True):
+            with self.subTest(audio_first=audio_first):
+                asyncio.run(run(audio_first))
 
-                async def send(self, payload):
-                    message = json.loads(payload)
-                    if message["type"] == "session.update":
-                        events.put_nowait({"type": "session.updated"})
-                    elif message["type"] == "input_audio_buffer.commit":
-                        events.put_nowait(
-                            {
-                                "type": "conversation.item.input_audio_transcription.completed",
-                                "transcript": "Live speech.",
-                            }
-                        )
+    def test_startup_errors_reach_the_status_without_recording(self):
+        error_socket = AsyncMock()
+        error_socket.recv.return_value = json.dumps({"type": "error", "error": {"code": "invalid_request"}})
+        cases = (
+            ("wrong key", AsyncMock(side_effect=rejected(401)), KEY_REJECTED_STATUS),
+            ("other HTTP status", AsyncMock(side_effect=rejected(404)), app.CONNECT_FAILED_STATUS),
+            ("network", AsyncMock(side_effect=OSError("unreachable")), app.CONNECT_FAILED_STATUS),
+            ("service error", AsyncMock(return_value=error_socket), "Speech error (invalid_request)."),
+        )
 
-                async def close(self):
-                    pass
+        async def run(connect, expected, headers=app._realtime_headers):
+            with patch.object(app, "connect", new=connect), patch.object(app, "_realtime_headers", new=headers):
+                live = app.LiveTranscription(LIVE_SETTINGS)
+                live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                await until(lambda: live.error)
+                self.assertEqual(live.status, expected)
+                self.assertTrue(live.changed)
+                self.assertEqual(await live.finish(), ("", expected, ""))
 
-            handler = app.MaiRealtimeStreamHandler()
-            handler.set_args(
-                [
-                    "notice-session",
-                    "https://r.services.ai.azure.com",
-                    "streaming-deployment",
-                    "test-key",
-                ]
+        for name, connect, expected in cases:
+            with self.subTest(name):
+                asyncio.run(run(connect, expected))
+        error_socket.close.assert_awaited()
+        with self.subTest("unexpected error"):
+            connect = AsyncMock()
+            asyncio.run(
+                run(
+                    connect,
+                    "Couldn't start live transcription. Try again.",
+                    headers=Mock(side_effect=LookupError("secret")),
+                )
             )
-            with (
-                patch.object(app, "connect", new=AsyncMock(return_value=FakeWebSocket())),
-                patch.object(app, "LIVE_NO_TRANSCRIPT_SECONDS", 0.01, create=True),
-            ):
-                try:
-                    await handler.start_up()
-                    connected = await handler.emit()
-                    self.assertTrue(connected.args[2])
-                    if not transcript_arrives_early:
-                        warning = await asyncio.wait_for(handler.emit(), timeout=1)
-                        self.assertIn("No transcript yet", warning.args[1])
-                        self.assertIn("deployment", warning.args[1])
-                        self.assertTrue(warning.args[2])
-                        self.assertEqual(handler._receive_error, "")
+            connect.assert_not_called()
 
-                    events.put_nowait(
-                        {
-                            "type": "conversation.item.input_audio_transcription.delta",
-                            "delta": "Live ",
-                        }
-                    )
-                    update = await asyncio.wait_for(handler.emit(), timeout=1)
-                    self.assertEqual(update.args[0], "Live ")
-                    await asyncio.sleep(0.03)
-                    self.assertTrue(handler._updates.empty())
-                    self.assertEqual(await handler.finish_recording(), "Live speech.")
-                finally:
-                    await handler._close()
-                    app._forget_live_handler("notice-session", handler)
+    def test_lost_connection_stops_with_the_transcript_and_recording(self):
+        async def run(side):
+            sockets, connect = fake_speech_service(drop_on_send=0 if side == "send" else None)
+            with patch.object(app, "connect", new=connect):
+                live = app.LiveTranscription(LIVE_SETTINGS)
+                live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                if side == "receive":
+                    await until(lambda: live.text)
+                    sockets[0].events.put_nowait(OSError("connection reset"))
+                await until(lambda: live.error)
+                self.assertEqual(live.status, app.SPEECH_DISCONNECTED_STATUS)
+                live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                text, status, recording = await live.finish()
+            self.addCleanup(app._delete_recording, recording)
+            self.assertEqual(status, app.SPEECH_DISCONNECTED_STATUS)
+            if side == "receive":
+                self.assertEqual(text, "Live speech.")
+            with wave.open(recording, "rb") as audio:
+                self.assertEqual(audio.getnframes(), 2400)
 
+        for side in ("receive", "send"):
+            with self.subTest(side=side):
+                asyncio.run(run(side))
+
+    def test_long_recording_renews_the_session_at_the_limit(self):
         async def run():
-            for early in (False, True):
-                with self.subTest(transcript_arrives_early=early):
-                    await run_case(early)
+            sockets, connect = fake_speech_service(("First hour.", "Second hour."))
+            statuses = []
+            publish = app.LiveTranscription._publish
+
+            def record_status(live, status=""):
+                statuses.append(status)
+                publish(live, status)
+
+            with patch.object(app, "connect", new=connect), patch.object(app.LiveTranscription, "_publish", record_status):
+                # Only the first session renews quickly.
+                with patch.object(app, "SERVICE_SESSION_SECONDS", 0.05):
+                    live = app.LiveTranscription(LIVE_SETTINGS)
+                    await until(lambda: live.status == "Listening…")
+                    await asyncio.sleep(0.01)
+                live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                await until(lambda: live.status == "Session renewed. Listening…")
+                live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                text, status, recording = await live.finish()
+            self.addCleanup(app._delete_recording, recording)
+            self.assertEqual((text, status), ("First hour.\n\nSecond hour.", app.LIVE_COMPLETED_STATUS))
+            self.assertEqual([socket.commits for socket in sockets], [1, 1])
+            self.assertIn("Renewing the session at the 1-hour limit…", statuses)
+            with wave.open(recording, "rb") as audio:
+                self.assertEqual(audio.getnframes(), 4800)
+                self.assertEqual(audio.readframes(4800), bytes(sockets[0].audio + sockets[1].audio))
 
         asyncio.run(run())
 
-    def test_fastrtc_stream_resamples_chunks_and_commits_once_on_stop(self):
-        events = asyncio.Queue()
-        events.put_nowait({"type": "session.created"})
-        sent = []
+    def test_failed_renewal_stops_with_the_disconnect_message(self):
+        async def run():
+            sockets, connect = fake_speech_service(("First hour.",), connect_errors=(None, OSError("down")))
+            with patch.object(app, "connect", new=connect), patch.object(app, "SERVICE_SESSION_SECONDS", 0.05):
+                live = app.LiveTranscription(LIVE_SETTINGS)
+                live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                await until(lambda: live.error)
+                text, status, recording = await live.finish()
+            self.addCleanup(app._delete_recording, recording)
+            self.assertEqual((text, status), ("First hour.", app.SPEECH_DISCONNECTED_STATUS))
+            self.assertEqual(len(sockets), 1)
 
-        class FakeWebSocket:
-            async def recv(self):
-                return json.dumps(await events.get())
+        asyncio.run(run())
 
-            async def send(self, payload):
-                message = json.loads(payload)
-                sent.append(message)
-                if message["type"] == "session.update":
-                    events.put_nowait({"type": "session.updated"})
-                elif message["type"] == "input_audio_buffer.commit":
-                    events.put_nowait(
-                        {
-                            "type": "conversation.item.input_audio_transcription.delta",
-                            "delta": "Live ",
-                        }
-                    )
-                    events.put_nowait(
-                        {
-                            "type": "conversation.item.input_audio_transcription.completed",
-                            "transcript": "Live speech.",
-                        }
-                    )
-
-            async def close(self):
-                return None
-
-        async def run(deployment_name, expected_model):
-            if events.empty():
-                events.put_nowait({"type": "session.created"})
-            sent.clear()
-            handler = app.MaiRealtimeStreamHandler()
-            handler.set_args(
-                [
-                    "mic-session",
-                    "https://speech-resource.cognitiveservices.azure.com",
-                    deployment_name,
-                    "private-key",
-                ]
-            )
-            frame = app.av.AudioFrame.from_ndarray(
-                np.full((2, 960), 1200, dtype=np.int16),
-                format="s16p",
-                layout="stereo",
-            )
-            frame.sample_rate = 48000
-            original_sleep = asyncio.sleep
-
-            async def no_audio_pacing(delay):
-                if delay < app.SERVICE_SESSION_SECONDS - 1:
-                    raise AssertionError("live audio must not be paced")
-                await original_sleep(delay)
-
-            with (
-                patch.object(app, "_realtime_headers", wraps=app._realtime_headers) as headers,
-                patch.object(app, "connect", new=AsyncMock(return_value=FakeWebSocket())) as connect_mock,
-                patch.object(app.asyncio, "sleep", side_effect=no_audio_pacing),
-            ):
-                await handler.start_up()
-                for converted in handler.resample(frame):
-                    await handler.receive((converted.sample_rate, converted.to_ndarray()))
-                transcript, status, recording = await app.finish_live_recording({"webrtc_id": "mic-session"})
-                await handler.shutdown()
-
-            connect_mock.assert_called_once()
-            headers.assert_called_once_with("private-key")
-            self.assertEqual(
-                connect_mock.call_args.kwargs["additional_headers"],
-                {"api-key": "private-key"},
-            )
-            self.assertEqual(
-                connect_mock.call_args.args[0],
-                "wss://speech-resource.services.ai.azure.com/mai/v1/realtime?intent=transcription",
-            )
-            self.assertEqual(transcript, "Live speech.")
-            self.assertEqual(status, "Live transcription complete.")
-            self.assertEqual(
-                sum(message["type"] == "input_audio_buffer.commit" for message in sent),
-                1,
-            )
-            audio_messages = [message for message in sent if message["type"] == "input_audio_buffer.append"]
-            self.assertTrue(audio_messages)
-            streamed_pcm = b"".join(base64.b64decode(message["audio"]) for message in audio_messages)
+    def test_stop_gives_up_on_a_stalled_connection(self):
+        async def run():
+            _, connect = fake_speech_service(stall_on_send=0)
+            with patch.object(app, "connect", new=connect), patch.object(app, "LIVE_STOP_TIMEOUT_SECONDS", 0.2):
+                live = app.LiveTranscription(LIVE_SETTINGS)
+                live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                await until(lambda: live._recorded_bytes)
+                _, status, recording = await asyncio.wait_for(live.finish(), timeout=1)
+            self.addCleanup(app._delete_recording, recording)
+            self.assertEqual(status, "The recording didn't finish. Check the microphone and streaming deployment.")
             with wave.open(recording, "rb") as audio:
-                self.assertEqual(audio.getnchannels(), 1)
-                self.assertEqual(audio.getsampwidth(), 2)
-                self.assertEqual(audio.getframerate(), app.STREAM_SAMPLE_RATE)
-                self.assertEqual(audio.readframes(audio.getnframes()), streamed_pcm)
-            # The browser session owns the file now; the handler keeps no copy.
-            self.assertIsNone(handler._recording_path)
-            app.keep_session_recording("mic-owner", recording)
-            app.discard_session_recording("mic-owner")
-            self.assertFalse(Path(recording).exists())
-            self.assertIsNone(await app.finish_live_recording("mic-session"))
-            self.assertTrue(all(len(base64.b64decode(message["audio"])) <= 960 for message in audio_messages))
-            self.assertEqual(
-                sum(len(base64.b64decode(message["audio"])) for message in audio_messages),
-                960,
-            )
-            self.assertEqual(
-                next(message for message in sent if message["type"] == "session.update")["session"]["audio"]["input"][
-                    "format"
-                ],
-                {"type": "audio/pcm", "rate": 24000},
-            )
-            self.assertEqual(
-                next(message for message in sent if message["type"] == "session.update")["session"]["audio"]["input"][
-                    "transcription"
-                ]["model"],
-                expected_model,
-            )
+                self.assertEqual(audio.getnframes(), 2400)
 
-        async def run_cases():
-            for deployment, expected in (
-                ("", "MAI-Transcribe-2-Streaming"),
-                ("   ", "MAI-Transcribe-2-Streaming"),
-                ("mai-stream-deployment", "mai-stream-deployment"),
-            ):
-                with self.subTest(deployment=deployment):
-                    await run(deployment, expected)
+        asyncio.run(run())
 
-        asyncio.run(run_cases())
+    def test_recordings_are_private_bounded_and_discarded(self):
+        async def run():
+            _, connect = fake_speech_service(("Kept.", "Discarded."))
+            with patch.object(app, "connect", new=connect), patch.object(app, "MAX_RECORDING_BYTES", 6000):
+                kept = app.LiveTranscription(LIVE_SETTINGS)
+                discarded = app.LiveTranscription(LIVE_SETTINGS)
+                for live in (kept, discarded):
+                    live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                await until(lambda: kept._recorded_bytes and discarded._recorded_bytes)
+                first_path, second_path = kept._recording_path, discarded._recording_path
+                kept.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                await until(lambda: kept.error)
+                _, status, recording = await kept.finish()
+                await discarded.close()
+            return first_path, second_path, status, recording
 
-    def test_recordings_are_private_files_bounded_and_discarded(self):
-        first = app.MaiRealtimeStreamHandler()
-        second = first.copy()
-        first._record(b"\x01\x00" * 4)
-        second._record(b"\x02\x00" * 3)
-        first_path = first._recording_path
-        self.assertNotEqual(first_path, second._recording_path)
+        first_path, second_path, status, recording = asyncio.run(run())
+        self.assertNotEqual(first_path, second_path)
         self.assertEqual(first_path.parent.name, "mai-recordings")
         self.assertGreaterEqual(len(first_path.stem), 40)
-        with self.assertRaisesRegex(RuntimeError, "Stop recording"):
-            first.take_recording()
-        with patch.object(app, "MAX_RECORDING_BYTES", 8):
-            with self.assertRaisesRegex(RuntimeError, "2-hour limit"):
-                first._record(b"\x00\x00")
-        first._finalized = True
-        path = first.take_recording()
-        with wave.open(path, "rb") as audio:
-            self.assertEqual(audio.readframes(audio.getnframes()), b"\x01\x00" * 4)
-        self.assertEqual(first.take_recording(), "")
-        second_path = second._recording_path
-        app._forget_live_handler("discarded", second)
+        self.assertEqual(status, "Reached the 2-hour limit. The transcript and recording are kept.")
+        self.assertEqual(recording, str(first_path))
+        with wave.open(recording, "rb") as audio:
+            self.assertEqual(audio.getnframes(), 2400)
         self.assertFalse(second_path.exists())
         outsider = first_path.parent / "not-a-recording.wav"
         outsider.write_bytes(b"keep")
         try:
             app._delete_recording(outsider)
             self.assertTrue(outsider.exists())
-            app.keep_session_recording("tab", path)
+            app.keep_session_recording("tab", recording)
             app.keep_session_recording("tab", "")
-            self.assertFalse(Path(path).exists())
+            self.assertFalse(first_path.exists())
         finally:
             outsider.unlink(missing_ok=True)
 
-    def _live_service(self, transcripts, *, fail_after=None, connect_errors=None):
-        """Fake MAI streaming service: socket N commits to transcripts[N]."""
-        sockets = []
-        test = self
+    def test_backlog_stops_and_closing_while_connecting_does_not_hang(self):
+        async def blocked(*_args, **_kwargs):
+            await asyncio.Event().wait()
 
-        class FakeWebSocket:
-            def __init__(self, index):
-                self.index = index
-                self.events = asyncio.Queue()
-                self.events.put_nowait({"type": "session.created"})
-                self.audio = bytearray()
-                self.appends = 0
-                self.commits = 0
-
-            async def recv(self):
-                return json.dumps(await self.events.get())
-
-            async def send(self, payload):
-                message = json.loads(payload)
-                if message["type"] == "session.update":
-                    self.events.put_nowait({"type": "session.updated"})
-                elif message["type"] == "input_audio_buffer.append":
-                    if fail_after and fail_after.get(self.index) == self.appends:
-                        raise OSError("network dropped")
-                    self.appends += 1
-                    self.audio.extend(base64.b64decode(message["audio"]))
-                    if self.appends == 1:
-                        self.events.put_nowait(
-                            {
-                                "type": "conversation.item.input_audio_transcription.delta",
-                                "delta": transcripts[self.index],
-                            }
-                        )
-                elif message["type"] == "input_audio_buffer.commit":
-                    self.commits += 1
-                    self.events.put_nowait(
-                        {
-                            "type": "conversation.item.input_audio_transcription.completed",
-                            "transcript": transcripts[self.index],
-                        }
-                    )
-
-            async def close(self):
-                return None
-
-        attempts = []
-
-        async def connect(*_args, **_kwargs):
-            attempts.append(asyncio.get_running_loop().time())
-            error = (connect_errors or {}).get(len(attempts) - 1)
-            if error == "block":
-                await asyncio.Event().wait()
-            if error is not None:
-                raise error
-            socket = FakeWebSocket(len(sockets))
-            sockets.append(socket)
-            return socket
-
-        async def start(identifier):
-            handler = app.MaiRealtimeStreamHandler()
-            handler.set_args(
-                [
-                    identifier,
-                    "https://speech-resource.services.ai.azure.com",
-                    "stream-deployment",
-                    "private-key",
-                ]
-            )
-            await handler.start_up()
-            test.assertFalse(handler._startup_error)
-            return handler
-
-        return connect, sockets, start
-
-    @staticmethod
-    async def _speak(handler, frames):
-        for _ in range(frames):
-            await handler.receive((app.STREAM_SAMPLE_RATE, np.full((1, 480), 1200, dtype=np.int16)))
-            await asyncio.sleep(0.01)
-
-    def test_long_meeting_rotates_service_sessions_without_losing_audio(self):
         async def run():
-            connect, sockets, start = self._live_service(["First hour.", "Second hour."])
-            with patch.object(app, "connect", new=connect), patch.object(app, "SERVICE_SESSION_BYTES", 1920):
-                handler = await start("rotation")
-                await self._speak(handler, 3)
-                text, status, recording = await app.finish_live_recording("rotation")
-            try:
-                self.assertEqual(len(sockets), 2)
-                self.assertEqual(text, "First hour.\n\nSecond hour.")
-                self.assertEqual(status, "Live transcription complete.")
-                self.assertEqual([s.commits for s in sockets], [1, 1])
-                self.assertEqual(len(sockets[0].audio) + len(sockets[1].audio), 2880)
-                with wave.open(recording, "rb") as audio:
-                    self.assertEqual(audio.getnframes(), 1440)
-            finally:
-                app._delete_recording(recording)
-
-        asyncio.run(run())
-
-    def test_service_session_rotates_by_elapsed_time_when_audio_pauses(self):
-        async def run():
-            connect, sockets, start = self._live_service(["Before pause.", "After pause."])
-            with (
-                patch.object(app, "connect", new=connect),
-                patch.object(app, "SERVICE_SESSION_SECONDS", 0.1),
-                patch.object(app, "SERVICE_SESSION_BYTES", 100000),
-            ):
-                handler = await start("wall-clock-rotation")
-                await self._speak(handler, 1)
-
-                async def wait_for_rotation():
-                    while len(sockets) < 2 or handler._session is None:
-                        await asyncio.sleep(0.01)
-
-                await asyncio.wait_for(wait_for_rotation(), timeout=1)
-                await self._speak(handler, 1)
-                text, status, recording = await app.finish_live_recording("wall-clock-rotation")
-                await asyncio.sleep(0.15)
-            try:
-                self.assertEqual(len(sockets), 2)
-                self.assertEqual(text, "Before pause.\n\nAfter pause.")
-                self.assertEqual(status, "Live transcription complete.")
-                self.assertEqual([socket.commits for socket in sockets], [1, 1])
-                with wave.open(recording, "rb") as audio:
-                    self.assertEqual(audio.getnframes(), 960)
-            finally:
-                app._delete_recording(recording)
-
-        asyncio.run(run())
-
-    def test_dropped_connection_reconnects_without_notes_in_the_transcript(self):
-        async def run():
-            connect, sockets, start = self._live_service(["Before drop.", "After reconnect."], fail_after={0: 1})
-            with patch.object(app, "connect", new=connect), patch.object(app, "RECONNECT_DELAYS_SECONDS", (0,)):
-                handler = await start("reconnect")
-                await self._speak(handler, 2)
-                text, status, recording = await app.finish_live_recording("reconnect")
-            try:
-                self.assertEqual(len(sockets), 2)
-                self.assertEqual(text, "Before drop.\n\nAfter reconnect.")
-                self.assertEqual(status, app.GAP_COMPLETED_STATUS)
-                # The frame that failed to send was buffered and sent after reconnecting.
-                self.assertEqual(len(sockets[1].audio), 960)
-                with wave.open(recording, "rb") as audio:
-                    self.assertEqual(audio.getnframes(), 960)
-            finally:
-                app._delete_recording(recording)
-
-        asyncio.run(run())
-
-    def test_speech_outage_keeps_recording_and_resumes_captions(self):
-        async def run():
-            offline = OSError("offline")
-            connect, sockets, start = self._live_service(
-                ["Before drop.", "After outage."],
-                fail_after={0: 1},
-                connect_errors={1: offline, 2: offline, 3: offline},
-            )
-            with patch.object(app, "connect", new=connect), patch.object(app, "RECONNECT_DELAYS_SECONDS", (0.02,)):
-                handler = await start("outage")
-                statuses = []
-                publish = handler._publish_update
-
-                def record_status(text, status):
-                    statuses.append((text, status))
-                    publish(text, status)
-
-                handler._publish_update = record_status
-                await self._speak(handler, 2)
-                # Speech is down: microphone audio must keep flowing to the recording.
-                await self._speak(handler, 3)
-                self.assertFalse(handler._receive_error)
-                self.assertNotIsInstance(await handler.emit(), app.CloseStream)
-
-                async def wait_for_resume():
-                    while handler._session is None:
-                        await asyncio.sleep(0.01)
-
-                await asyncio.wait_for(wait_for_resume(), timeout=1)
-                await self._speak(handler, 1)
-                text, status, recording = await app.finish_live_recording("outage")
-            try:
-                published = [status for _text, status in statuses]
-                self.assertIn(app.SPEECH_WAITING_STATUS, published)
-                self.assertIn(app.SPEECH_RESUMED_STATUS, published)
-                self.assertLess(
-                    published.index(app.SPEECH_WAITING_STATUS),
-                    published.index(app.SPEECH_RESUMED_STATUS),
-                )
-                # Captions after the break keep the resumed state instead of a generic status.
-                after_resume = published[published.index(app.SPEECH_RESUMED_STATUS) :]
-                self.assertGreaterEqual(after_resume.count(app.SPEECH_RESUMED_STATUS), 2)
-                self.assertNotIn("Listening…", after_resume)
-                self.assertTrue(all("connect" not in t.lower() for t, _s in statuses))
-                self.assertEqual(len(sockets), 2)
-                self.assertEqual(text, "Before drop.\n\nAfter outage.")
-                self.assertEqual(status, app.GAP_COMPLETED_STATUS)
-                with wave.open(recording, "rb") as audio:
-                    self.assertEqual(audio.getnframes(), 6 * 480)
-            finally:
-                app._delete_recording(recording)
-
-        asyncio.run(run())
-
-    def test_reconnect_backoff_is_capped_at_the_last_delay(self):
-        async def run():
-            offline = OSError("offline")
-            connect, _sockets, start = self._live_service(
-                ["Before drop.", "Back."],
-                fail_after={0: 1},
-                connect_errors={n: offline for n in range(1, 6)},
-            )
-            delays = []
-            real_sleep = asyncio.sleep
-
-            async def fake_sleep(seconds, *args, **kwargs):
-                if seconds in (1, 2, 4):
-                    delays.append(seconds)
-                    seconds = 0
-                await real_sleep(seconds, *args, **kwargs)
-
-            with (
-                patch.object(app, "connect", new=connect),
-                patch.object(app, "RECONNECT_DELAYS_SECONDS", (1, 2, 4)),
-                patch.object(app.asyncio, "sleep", new=fake_sleep),
-            ):
-                handler = await start("backoff")
-                await self._speak(handler, 2)
-
-                async def wait_for_resume():
-                    while handler._session is None:
-                        await real_sleep(0.01)
-
-                await asyncio.wait_for(wait_for_resume(), timeout=1)
-                _text, _status, recording = await app.finish_live_recording("backoff")
-            try:
-                self.assertEqual(delays, [1, 2, 4, 4, 4, 4])
-            finally:
-                app._delete_recording(recording)
-
-        asyncio.run(run())
-
-    def test_stop_during_reconnect_returns_promptly_with_the_recording(self):
-        async def run():
-            connect, _sockets, start = self._live_service(
-                ["Before drop."], fail_after={0: 1}, connect_errors={1: "block"}
-            )
-            with (
-                patch.object(app, "connect", new=connect),
-                patch.object(app, "RECONNECT_DELAYS_SECONDS", (0,)),
-                patch.object(app, "LIVE_RECONNECT_WAIT_SECONDS", 0.05),
-            ):
-                handler = await start("stopping")
-                await self._speak(handler, 2)
-                text, status, recording = await asyncio.wait_for(app.finish_live_recording("stopping"), timeout=2)
-            try:
-                self.assertIn("The transcript may end early", status)
-                self.assertTrue(text.startswith("Before drop."))
-                self.assertTrue(Path(recording).exists())
-            finally:
-                app._delete_recording(recording)
-
-        asyncio.run(run())
-
-    def test_result_actions_follow_completion_and_clear_resets_session_content(self):
-        async def run():
-            async def file_results():
-                yield "", "Working"
-                yield "File words", "Done"
-
-            results = [
-                result async for result in app.results_with_actions(file_results(), "Previous words", "old-audio")
-            ]
-            self.assertTrue(all(not result[3]["visible"] for result in results[:-1]))
-            self.assertEqual(results[-1][0], "File words")
-            self.assertEqual(results[-1][2], "")
-            self.assertTrue(results[-1][3]["visible"])
-            self.assertTrue(results[-1][4]["visible"])
-            self.assertTrue(results[-1][5]["visible"])
-            self.assertEqual(results[-1][5]["value"], "Download transcript")
-            demo = app.build_app()
-            stop = next(fn.fn for fn in demo.fns.values() if fn.fn is not None and fn.fn.__name__ == "stop_microphone")
-            owned = app.MaiRealtimeStreamHandler()
-            owned._record(b"\x01\x00")
-            owned._finalized = True
-            wav_path = owned.take_recording()
-            browser = SimpleNamespace(session_hash="browser-tab")
-            with patch.object(
-                app, "finish_live_recording", new=AsyncMock(return_value=("Microphone words", "Done", wav_path))
-            ):
-                completed = await stop("session", browser)
-            self.assertEqual(completed[3], wav_path)
-            self.assertTrue(Path(wav_path).exists())
-            self.assertTrue(all(update["visible"] for update in completed[4:7]))
-            self.assertTrue(completed[2]["interactive"])
-            with patch.object(app, "finish_live_recording", new=AsyncMock(return_value=None)):
-                self.assertEqual(await stop("session"), (app.gr.skip(),) * 7)
-            cancel = next(
-                fn.fn for fn in demo.fns.values() if fn.fn is not None and fn.fn.__name__ == "cancel_microphone"
-            )
-            with patch.object(app, "finish_live_recording", new=AsyncMock(return_value=None)):
-                cancelled = await cancel("session")
-            self.assertEqual(cancelled[1], "Stopped before connecting.")
-            self.assertTrue(cancelled[2]["interactive"])
-            self.assertEqual(cancelled[0], app.gr.skip())
-            with patch.object(app, "finish_live_recording", new=AsyncMock(return_value=("Late words", "Done", None))):
-                late = await cancel("session")
-            self.assertEqual(late[:2], ("Late words", "Done"))
-            fail = next(fn.fn for fn in demo.fns.values() if fn.fn is not None and fn.fn.__name__ == "fail_microphone")
-            with patch.object(app, "finish_live_recording", new=AsyncMock(return_value=None)):
-                failed = await fail("session")
-            self.assertEqual(failed[1], app.LIVE_CONNECTION_FAILED)
-            self.assertTrue(failed[2]["interactive"])
-            clear = next(fn.fn for fn in demo.fns.values() if fn.fn is not None and fn.fn.__name__ == "clear_result")
-            cleared = clear(browser)
-            self.assertFalse(Path(wav_path).exists())
-            self.assertEqual(cleared[:3], ("", "Ready", ""))
-            self.assertTrue(all(not update["visible"] for update in cleared[3:6]))
-            self.assertIsNone(cleared[6]["value"])
-            self.assertEqual(len(cleared), 9)
-            self.assertFalse(cleared[-1]["visible"])
-
-        asyncio.run(run())
-
-    def test_file_submit_clears_previous_result_and_clear_cancels_pending_result(self):
-        async def run():
-            demo = app.build_app()
-            functions = {fn.fn.__name__: fn for fn in demo.fns.values() if fn.fn is not None}
-            file_fn = functions["submit_file_result"]
-            clear_fn = functions["clear_result"]
-            self.assertFalse(clear_fn.queue)
-            self.assertTrue(any(file_fn._id in dep["cancels"] for dep in demo.get_config_file()["dependencies"]))
-            waiting = asyncio.Event()
-            released = asyncio.Event()
-
-            async def pending_result(*_args):
-                waiting.set()
-                await released.wait()
-                yield "Stale words", "Done"
-
-            outputs = []
-            with patch.object(app, "submit_attached_file", new=pending_result):
-
-                async def consume():
-                    async for result in file_fn.fn(*([None] * 9)):
-                        outputs.append(result)
-
-                pending = asyncio.create_task(consume())
-                await waiting.wait()
-                self.assertEqual(outputs[0][:3], ("", "Transcribing file…", ""))
-                self.assertTrue(outputs[0][3]["visible"])
-                self.assertFalse(outputs[0][4]["visible"])
-                self.assertFalse(outputs[0][5]["visible"])
-                pending.cancel()
-                clear_fn.fn()
-                released.set()
-                with self.assertRaises(asyncio.CancelledError):
-                    await pending
-                self.assertEqual(len(outputs), 1)
-
-        asyncio.run(run())
-
-    def test_live_microphone_allows_parallel_browser_sessions(self):
-        demo = app.build_app()
-        webrtc = next(block for block in demo.blocks.values() if type(block).__name__ == "WebRTC")
-        self.assertGreater(webrtc.concurrency_limit, 1)
-        self.assertEqual(webrtc.time_limit, app.LIVE_TIME_LIMIT_SECONDS)
-
-    def test_ui_events_never_replace_the_webrtc_stream_handler(self):
-        # Any output to WebRTC, even gr.skip(), makes Gradio store a session
-        # copy without the stream handler, so the next recording never connects.
-        demo = app.build_app()
-        webrtc = next(block for block in demo.blocks.values() if type(block).__name__ == "WebRTC")
-        writers = [function.name for function in demo.fns.values() if webrtc in function.outputs]
-        self.assertEqual(writers, [])
-        host = next(block for block in demo.blocks.values() if getattr(block, "elem_id", None) == "live-mic-host")
-        self.assertIn(webrtc, host.children)
-
-    def test_result_icons_do_not_depend_on_cached_image_files(self):
-        demo = app.build_app()
-        for elem_id in ("copy-transcript", "download-recording", "clear-result", "file-submit"):
-            button = next(block for block in demo.blocks.values() if getattr(block, "elem_id", None) == elem_id)
-            self.assertIsNone(button.icon)
-            self.assertIn(f"#{elem_id}::before", app.WORKSPACE_CSS)
-        self.assertIn('#copy-transcript[data-copied="true"]::before', app.WORKSPACE_CSS)
-
-    def test_long_transcript_stays_scrollable_and_opens_at_first_line(self):
-        transcript_css = app.WORKSPACE_CSS.split("#transcript textarea {", 1)[1].split("}", 1)[0]
-        self.assertIn("overflow-y: auto", transcript_css)
-        # A disabled textarea cannot take keyboard focus, so the JS swaps it to read-only.
-        self.assertIn("transcript.disabled = false", app.WORKSPACE_JS)
-        self.assertIn("transcript.readOnly = true", app.WORKSPACE_JS)
-        complete = app.WORKSPACE_JS.split("startsWith('File transcription complete')", 1)[1]
-        self.assertIn("transcript.scrollTop = 0", complete.split("}, 200);", 1)[0])
-
-    def test_reconnecting_status_keeps_its_warning_style(self):
-        self.assertIn(
-            f"'speech-waiting', current === {json.dumps(app.SPEECH_WAITING_STATUS)},",
-            app.WORKSPACE_JS,
-        )
-        self.assertIn("#request-status.speech-waiting textarea", app.WORKSPACE_CSS)
-
-    def test_live_updates_reach_the_transcript_component(self):
-        async def run():
-            demo = app.build_app()
-            webrtc = next(block for block in demo.blocks.values() if type(block).__name__ == "WebRTC")
-            callback = next(
-                function.fn
-                for function in demo.fns.values()
-                if function.fn is not None
-                and [getattr(component, "label", None) for component in function.inputs]
-                == ["Record live audio", "Live microphone transcript", "Request status"]
-            )
-            webrtc.handlers["ui-test"] = Mock()
-            webrtc.set_additional_outputs("ui-test")(
-                app.AdditionalOutputs("Live words", "Listening…", True)
-            )
-            updates = callback("ui-test", "Previous words", "Previous status")
-            try:
-                self.assertEqual(await anext(updates), (app.gr.skip(),) * 3)
-                self.assertEqual(
-                    await anext(updates),
-                    (
-                        "Live words",
-                        "Listening…",
-                        app.gr.update(interactive=False),
-                    ),
-                )
-                webrtc.set_additional_outputs("ui-test")(
-                    app.AdditionalOutputs("Live words", "Connection failed.", False)
-                )
-                failure = await anext(updates)
-                self.assertEqual(failure[1], "Connection failed.")
-                self.assertEqual(failure[2], app.gr.update(interactive=True))
-            finally:
-                await updates.aclose()
-                webrtc.clean_up("ui-test")
-            # FastRTC emits a teardown state change after clean_up; it must end.
-            teardown = callback("ui-test", "Keep these words", "Done")
-            self.assertEqual(
-                await asyncio.wait_for(collect_teardown(teardown), timeout=1),
-                [(app.gr.skip(),) * 3],
-            )
-            self.assertNotIn("ui-test", webrtc.additional_outputs)
-            live_function = next(function for function in demo.fns.values() if function.fn is callback)
-            self.assertEqual(live_function.concurrency_limit, app.LIVE_SESSION_LIMIT)
-
-        async def collect_teardown(updates):
-            return [item async for item in updates]
-
-        asyncio.run(run())
-
-    def test_mic_ui_uses_fastrtc_and_leaves_composer_for_uploads(self):
-        demo = app.build_app()
-        config = demo.get_config_file()
-        components = config["components"]
-        self.assertIn("webrtc", {component["type"] for component in components})
-        credential_ids = {
-            component["id"]
-            for component in components
-            if component["props"].get("elem_id")
-            in {
-                "live-endpoint",
-                "live-deployment",
-                "live-key",
-                "batch-endpoint",
-                "batch-key",
-            }
-        }
-        credential_dependencies = [
-            dependency for dependency in config["dependencies"] if credential_ids.intersection(dependency["inputs"])
-        ]
-        self.assertTrue(credential_dependencies)
-        self.assertTrue(all(dependency["api_name"] is False for dependency in credential_dependencies))
-        labels_by_id = {component["id"]: component["props"].get("elem_id") for component in components}
-        mic_id = next(c["id"] for c in components if c["type"] == "webrtc")
-        start = next(
-            dependency for dependency in config["dependencies"] if (mic_id, "start_recording") in dependency["targets"]
-        )
-        attachment_index = [labels_by_id[i] for i in start["outputs"]].index("audio-attachment")
-        self.assertEqual(demo.fns[start["id"]].fn()[attachment_index], app.gr.update(interactive=False))
-        input_events = [dependency for dependency in credential_dependencies if dependency["inputs"][0] == mic_id]
-        self.assertTrue(input_events)
-        for dependency in input_events:
-            self.assertEqual(
-                [labels_by_id[i] for i in dependency["inputs"][1:]],
-                ["live-endpoint", "live-deployment", "live-key", "option-language"],
-            )
-        composer = next(component for component in components if component["type"] == "multimodaltextbox")
-        self.assertEqual(composer["props"]["sources"], ["upload"])
-        finalizer = next(
-            dependency
-            for dependency in config["dependencies"]
-            if dependency["trigger_after"] is not None and labels_by_id.get(dependency["outputs"][0]) == "transcript"
-        )
-        self.assertIn("recorded-audio", [labels_by_id[i] for i in finalizer["outputs"]])
-
-    def test_failed_startup_closes_socket_and_requests_stream_shutdown(self):
-        async def run():
-            handler = app.MaiRealtimeStreamHandler()
-            handler.set_args(
-                [
-                    "failed-session",
-                    "https://speech-resource.cognitiveservices.azure.com",
-                    "stream-deployment",
-                    "private-key",
-                ]
-            )
-            socket = AsyncMock()
-            socket.recv.return_value = json.dumps(
-                {
-                    "type": "error",
-                    "error": {"code": "invalid_request"},
-                }
-            )
-            with patch.object(app, "connect", new=AsyncMock(return_value=socket)):
-                await handler.start_up()
-            socket.close.assert_awaited_once()
-            failed_update = await handler.emit()
-            self.assertIsInstance(failed_update, app.AdditionalOutputs)
-            self.assertFalse(failed_update.args[2])
-            self.assertIn("invalid_request", failed_update.args[1])
-            closed = await handler.emit()
-            self.assertIsInstance(closed, app.CloseStream)
-            self.assertEqual(closed.msg, "Live transcription stopped.")
-            await asyncio.wait_for(handler.shutdown(), timeout=1)
-            self.assertIsNone(handler._session)
-            app._forget_live_handler("failed-session", handler)
-
-        asyncio.run(run())
-
-    def test_unexpected_startup_error_reaches_status_and_closes(self):
-        async def run():
-            handler = app.MaiRealtimeStreamHandler()
-            handler.set_args(
-                [
-                    "unexpected-failed-session",
-                    "https://r.services.ai.azure.com",
-                    "",
-                    "private-key",
-                    "",
-                ]
-            )
-            try:
-                with (
-                    patch.object(app, "_realtime_headers", side_effect=LookupError("secret")),
-                    patch.object(app, "connect", new=AsyncMock()) as connect,
-                ):
-                    await handler.start_up()
-                update = await handler.emit()
-                self.assertEqual(update.args[1], "Couldn't start live transcription. Try again.")
-                self.assertNotIn("secret", update.args[1])
-                self.assertIsInstance(await handler.emit(), app.CloseStream)
-                connect.assert_not_called()
-            finally:
-                await handler._close()
-                app._forget_live_handler("unexpected-failed-session", handler)
-
-        asyncio.run(run())
-
-    def test_shutdown_before_settings_arrive_does_not_hang(self):
-        async def run():
-            handler = app.MaiRealtimeStreamHandler()
-            with patch.object(handler, "wait_for_args", side_effect=asyncio.Event().wait):
-                startup = asyncio.create_task(handler.start_up())
-                await asyncio.sleep(0)
-                await asyncio.wait_for(handler.shutdown(), timeout=1)
-                self.assertTrue(startup.done())
-                self.assertEqual(handler.latest_args, [])
-                self.assertIsNone(handler._session)
+            with patch.object(app, "connect", new=blocked), patch.object(app, "GRADIO_PENDING_CHUNKS", 1):
+                live = app.LiveTranscription(LIVE_SETTINGS)
+                live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                live.add_audio(app.STREAM_SAMPLE_RATE, speech(0.1))
+                self.assertEqual(live.status, app.SPEECH_DISCONNECTED_STATUS)
+                await asyncio.wait_for(live.close(), timeout=1)
+            self.assertTrue(live._startup.done())
+            self.assertEqual(live._recorded_bytes, 0)
 
         asyncio.run(run())
 
 
-class GradioMicrophoneTests(unittest.TestCase):
-    """MIC_TRANSPORT=gradio: microphone chunks arrive over Gradio's queue, not WebRTC."""
+class MicrophoneEventTests(unittest.TestCase):
+    """Microphone chunks arrive over Gradio's queue as short WAV uploads."""
 
     def setUp(self):
         self._temp = tempfile.TemporaryDirectory(prefix="mai-gradio-mic-")
@@ -2009,6 +1504,8 @@ class GradioMicrophoneTests(unittest.TestCase):
         env = patch.dict(os.environ, {"GRADIO_TEMP_DIR": str(self.upload)})
         env.start()
         self.addCleanup(env.stop)
+        self.addCleanup(app._GRADIO_SESSIONS.clear)
+        self.addCleanup(app._GRADIO_STOPPED.clear)
         self._chunk_number = 0
 
     def chunk(self, seconds=0.5, rate=48000):
@@ -2030,45 +1527,8 @@ class GradioMicrophoneTests(unittest.TestCase):
         return {
             function.name: function.fn
             for function in demo.fns.values()
-            if function.name and "gradio_microphone" in function.name
+            if function.name and function.name.endswith("_microphone")
         }
-
-    def fake_speech(self):
-        sent = []
-
-        class FakeWebSocket:
-            def __init__(self):
-                self.events = asyncio.Queue()
-                self.events.put_nowait({"type": "session.created"})
-
-            async def recv(self):
-                return json.dumps(await self.events.get())
-
-            async def send(self, payload):
-                message = json.loads(payload)
-                sent.append(message)
-                if message["type"] == "session.update":
-                    self.events.put_nowait({"type": "session.updated"})
-                elif message["type"] == "input_audio_buffer.commit":
-                    self.events.put_nowait(
-                        {
-                            "type": "conversation.item.input_audio_transcription.completed",
-                            "transcript": "Live speech.",
-                        }
-                    )
-
-            async def close(self):
-                return None
-
-        return sent, AsyncMock(side_effect=lambda *args, **kwargs: FakeWebSocket())
-
-    def test_transport_defaults_to_fastrtc_and_rejects_unknown_values(self):
-        with patch.dict(os.environ, {"MIC_TRANSPORT": ""}):
-            self.assertEqual(app.mic_transport(), "fastrtc")
-        with patch.dict(os.environ, {"MIC_TRANSPORT": " Gradio "}):
-            self.assertEqual(app.mic_transport(), "gradio")
-        with self.assertRaises(ValueError):
-            app.mic_transport("webrtc")
 
     def test_only_gradio_upload_chunks_are_accepted(self):
         chunk = self.chunk()
@@ -2110,111 +1570,301 @@ class GradioMicrophoneTests(unittest.TestCase):
         self.assertTrue(kept.is_file())
         self.assertTrue((other / "notes.txt").is_file())
 
-    def test_gradio_mode_streams_without_webrtc_or_public_api(self):
-        demo = app.build_app("gradio")
+    def test_microphone_streams_over_gradio_without_public_api(self):
+        demo = app.build_app()
         config = demo.get_config_file()
-        types = {component["type"] for component in config["components"]}
-        self.assertNotIn("webrtc", types)
+        components = config["components"]
+        elem_ids = {component["id"]: component["props"].get("elem_id") for component in components}
         microphone = next(
             block for block in demo.blocks.values() if getattr(block, "elem_id", None) == "live-mic-stream"
         )
         self.assertTrue(microphone.streaming)
         self.assertEqual(microphone.sources, ["microphone"])
-        stream = next(function for function in demo.fns.values() if function.name == "stream_gradio_microphone")
+        functions = {function.name: function for function in demo.fns.values()}
+        stream = functions["stream_microphone"]
         self.assertFalse(stream.preprocess)
         self.assertEqual(stream.stream_every, app.GRADIO_CHUNK_SECONDS)
         self.assertEqual(stream.time_limit, app.LIVE_TIME_LIMIT_SECONDS)
         self.assertEqual(stream.concurrency_limit, app.LIVE_SESSION_LIMIT)
-        dependency = next(dependency for dependency in config["dependencies"] if dependency["id"] == stream._id)
-        self.assertIs(dependency["api_name"], False)
+        self.assertEqual(
+            [component.elem_id for component in stream.inputs],
+            ["live-mic-stream", "live-endpoint", "live-deployment", "live-key", "option-language"],
+        )
+        # The stream can stop the recorder after a fatal error.
+        self.assertEqual(
+            [component.elem_id for component in stream.outputs],
+            ["transcript", "request-status", "live-mic-stream"],
+        )
+        credentials = {"live-endpoint", "live-deployment", "live-key", "batch-endpoint", "batch-key"}
+        credential_dependencies = [
+            dependency
+            for dependency in config["dependencies"]
+            if credentials & {elem_ids[component_id] for component_id in dependency["inputs"]}
+        ]
+        self.assertTrue(credential_dependencies)
+        self.assertTrue(all(dependency["api_name"] is False for dependency in credential_dependencies))
+        start = functions["start_microphone"]
+        attachment = [component.elem_id for component in start.outputs].index("audio-attachment")
+        self.assertEqual(start.fn()[attachment], app.gr.update(interactive=False))
+        self.assertIn("recorded-audio", [component.elem_id for component in functions["stop_microphone"].outputs])
+        composer = next(component for component in components if component["type"] == "multimodaltextbox")
+        self.assertEqual(composer["props"]["sources"], ["upload"])
 
     def test_chunks_stream_once_and_commit_once_on_stop(self):
         async def run():
-            demo = app.build_app("gradio")
+            demo = app.build_app()
             fns = self.functions(demo)
             request = SimpleNamespace(session_hash="browser-a")
-            settings = (
-                "https://speech-resource.cognitiveservices.azure.com",
-                "",
-                "private-key",
-                "",
-            )
-            sent, connect = self.fake_speech()
-            with (
-                patch.object(app, "connect", new=connect),
-                patch.object(
-                    app,
-                    "GRADIO_STOP_QUIET_SECONDS",
-                    0.05,
-                ),
-            ):
-                self.assertEqual(fns["start_gradio_microphone"](request)[1], "Connecting…")
+            settings = ("https://speech-resource.cognitiveservices.azure.com", "", "private-key", "")
+            sockets, connect = fake_speech_service()
+            with patch.object(app, "connect", new=connect), patch.object(app, "GRADIO_STOP_QUIET_SECONDS", 0.05):
+                self.assertEqual(fns["start_microphone"](request)[1], "Connecting…")
                 first = self.chunk()
-                await fns["stream_gradio_microphone"](first, *settings, request)
+                await fns["stream_microphone"](first, *settings, request)
                 self.assertFalse(Path(first["path"]).exists())
                 self.assertFalse(Path(first["path"]).parent.exists())
                 # Gradio replays the last input when the queue lags; it must not resend.
-                await fns["stream_gradio_microphone"](first, *settings, request)
-                await fns["stream_gradio_microphone"](self.chunk(), *settings, request)
+                await fns["stream_microphone"](first, *settings, request)
+                await fns["stream_microphone"](self.chunk(), *settings, request)
                 await asyncio.sleep(0.2)
-                result = await fns["stop_gradio_microphone"](request)
+                result = await fns["stop_microphone"](request)
                 late = self.chunk()
                 self.assertEqual(
-                    await fns["stream_gradio_microphone"](late, *settings, request),
-                    (app.gr.skip(), app.gr.skip()),
+                    await fns["stream_microphone"](late, *settings, request),
+                    (app.gr.skip(),) * 3,
                 )
                 self.assertFalse(Path(late["path"]).exists())
                 self.assertNotIn("browser-a", app._GRADIO_SESSIONS)
             try:
                 connect.assert_called_once()
-                self.assertEqual(result[0], "Live speech.")
-                self.assertEqual(result[1], "Live transcription complete.")
-                self.assertEqual(
-                    sum(message["type"] == "input_audio_buffer.commit" for message in sent),
-                    1,
-                )
-                streamed = b"".join(
-                    base64.b64decode(message["audio"])
-                    for message in sent
-                    if message["type"] == "input_audio_buffer.append"
-                )
+                self.assertEqual(result[:2], ("Live speech.", app.LIVE_COMPLETED_STATUS))
+                sent = sockets[0].sent
+                self.assertEqual([message["type"] for message in sent].count("input_audio_buffer.commit"), 1)
                 with wave.open(result[3], "rb") as audio:
                     self.assertEqual(audio.getframerate(), app.STREAM_SAMPLE_RATE)
                     frames = audio.getnframes()
-                    self.assertEqual(audio.readframes(frames), streamed)
+                    self.assertEqual(audio.readframes(frames), bytes(sockets[0].audio))
                 # Two half-second chunks at 24 kHz, without the replayed chunk.
                 self.assertGreater(frames, app.STREAM_SAMPLE_RATE // 2)
                 self.assertLessEqual(frames, app.STREAM_SAMPLE_RATE)
             finally:
-                await fns["close_gradio_microphone"](request)
+                await fns["close_microphone"](request)
             self.assertNotIn("browser-a", app._GRADIO_STOPPED)
+
+        asyncio.run(run())
+
+    def test_fatal_error_stops_the_recorder_once_and_the_next_take_works(self):
+        async def run():
+            demo = app.build_app()
+            fns = self.functions(demo)
+            request = SimpleNamespace(session_hash="browser-a")
+            settings = ("https://speech-resource.services.ai.azure.com", "", "private-key", "")
+            with (
+                patch.object(app, "connect", new=AsyncMock(side_effect=rejected(401))),
+                patch.object(app, "GRADIO_STOP_QUIET_SECONDS", 0.05),
+            ):
+                fns["start_microphone"](request)
+                await fns["stream_microphone"](self.chunk(), *settings, request)
+                await until(lambda: app._GRADIO_SESSIONS["browser-a"].error)
+                self.assertEqual(
+                    await fns["stream_microphone"](self.chunk(), *settings, request),
+                    ("", KEY_REJECTED_STATUS, app.gr.update(recording=False)),
+                )
+                self.assertEqual(
+                    await fns["stream_microphone"](self.chunk(), *settings, request),
+                    (app.gr.skip(),) * 3,
+                )
+                stopped = await fns["stop_microphone"](request)
+            self.assertEqual(stopped[:4], ("", KEY_REJECTED_STATUS, app.gr.update(interactive=True), ""))
+            _, connect = fake_speech_service()
+            with patch.object(app, "connect", new=connect), patch.object(app, "GRADIO_STOP_QUIET_SECONDS", 0.05):
+                fns["start_microphone"](request)
+                await fns["stream_microphone"](self.chunk(), *settings, request)
+                await asyncio.sleep(0.1)
+                finished = await fns["stop_microphone"](request)
+            self.addCleanup(app._delete_recording, finished[3])
+            self.assertEqual(finished[:2], ("Live speech.", app.LIVE_COMPLETED_STATUS))
+            await fns["close_microphone"](request)
+
+        asyncio.run(run())
+
+    def test_record_during_stop_starts_a_new_take(self):
+        async def run():
+            demo = app.build_app()
+            fns = self.functions(demo)
+            request = SimpleNamespace(session_hash="browser-a")
+            settings = ("https://speech-resource.services.ai.azure.com", "", "private-key", "")
+            sockets, connect = fake_speech_service(("First take.", "Second take."))
+            recordings = set(app._RECORDING_FILES)
+            with patch.object(app, "connect", new=connect), patch.object(app, "GRADIO_STOP_QUIET_SECONDS", 0.2):
+                fns["start_microphone"](request)
+                await fns["stream_microphone"](self.chunk(), *settings, request)
+                first_stop = asyncio.create_task(fns["stop_microphone"](request))
+                await asyncio.sleep(0.05)
+                # The first take's last chunk arrives after Stop, then Record starts a new take.
+                await fns["stream_microphone"](self.chunk(), *settings, request)
+                fns["start_microphone"](request)
+                await fns["stream_microphone"](self.chunk(), *settings, request)
+                first = await first_stop
+                second = await fns["stop_microphone"](request)
+                repeated = await fns["stop_microphone"](request)
+                # Only the new take's recording is kept.
+                self.assertEqual(set(app._RECORDING_FILES) - recordings, {Path(second[3]).resolve()})
+                await fns["close_microphone"](request)
+            self.assertEqual(first, (app.gr.skip(),) * 7)
+            self.assertEqual(second[:2], ("Second take.", app.LIVE_COMPLETED_STATUS))
+            self.assertEqual(repeated, (app.gr.skip(),) * 7)
+            # Record discards the first take without committing it.
+            self.assertTrue(sockets[0].closed)
+            self.assertEqual([socket.commits for socket in sockets], [0, 1])
+            # The second take got only its own half-second chunk (24 kHz, 16-bit).
+            self.assertLess(len(sockets[1].audio), 2 * app.STREAM_SAMPLE_RATE)
+            self.assertFalse(Path(second[3]).exists())
+
+        asyncio.run(run())
+
+    def test_closing_the_page_during_stop_discards_the_recording(self):
+        async def run():
+            demo = app.build_app()
+            fns = self.functions(demo)
+            request = SimpleNamespace(session_hash="browser-a")
+            settings = ("https://speech-resource.services.ai.azure.com", "", "private-key", "")
+            _, connect = fake_speech_service()
+            recordings = set(app._RECORDING_FILES)
+            with patch.object(app, "connect", new=connect), patch.object(app, "GRADIO_STOP_QUIET_SECONDS", 0.2):
+                fns["start_microphone"](request)
+                await fns["stream_microphone"](self.chunk(), *settings, request)
+                stop = asyncio.create_task(fns["stop_microphone"](request))
+                await asyncio.sleep(0.05)
+                await fns["close_microphone"](request)
+                self.assertEqual(await stop, (app.gr.skip(),) * 7)
+            self.assertEqual(set(app._RECORDING_FILES), recordings)
 
         asyncio.run(run())
 
     def test_browser_sessions_record_separately(self):
         async def run():
-            demo = app.build_app("gradio")
+            demo = app.build_app()
             fns = self.functions(demo)
             requests_by_browser = [SimpleNamespace(session_hash=name) for name in ("browser-a", "browser-b")]
             settings = ("https://example.services.ai.azure.com", "", "fake-key", "")
-            _, connect = self.fake_speech()
+            _, connect = fake_speech_service(("A.", "B."))
             with patch.object(app, "connect", new=connect):
                 for request in requests_by_browser:
-                    fns["start_gradio_microphone"](request)
-                    await fns["stream_gradio_microphone"](self.chunk(), *settings, request)
-                sessions = [app._GRADIO_SESSIONS[r.session_hash] for r in requests_by_browser]
-                for session in sessions:
-                    self.addCleanup(
-                        app._forget_live_handler,
-                        session.identifier,
-                        session.handler,
-                    )
-                self.assertNotEqual(sessions[0].identifier, sessions[1].identifier)
+                    fns["start_microphone"](request)
+                    await fns["stream_microphone"](self.chunk(), *settings, request)
+                sessions = [app._GRADIO_SESSIONS[request.session_hash] for request in requests_by_browser]
+                self.assertIsNot(sessions[0], sessions[1])
                 for request in requests_by_browser:
-                    await fns["close_gradio_microphone"](request)
+                    await fns["close_microphone"](request)
             self.assertFalse({"browser-a", "browser-b"} & set(app._GRADIO_SESSIONS))
 
         asyncio.run(run())
+
+    def test_result_actions_follow_completion_and_clear_resets_session_content(self):
+        async def run():
+            async def file_results():
+                yield "", "Working"
+                yield "File words", "Done"
+
+            results = [
+                result async for result in app.results_with_actions(file_results(), "Previous words", "old-audio")
+            ]
+            self.assertTrue(all(not result[3]["visible"] for result in results[:-1]))
+            self.assertEqual(results[-1][0], "File words")
+            self.assertEqual(results[-1][2], "")
+            self.assertTrue(results[-1][3]["visible"])
+            self.assertTrue(results[-1][4]["visible"])
+            self.assertTrue(results[-1][5]["visible"])
+            self.assertEqual(results[-1][5]["value"], "Download transcript")
+            demo = app.build_app()
+            functions = {function.name: function.fn for function in demo.fns.values()}
+            wav_path = app._new_recording_path()
+            with wave.open(str(wav_path), "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(app.STREAM_SAMPLE_RATE)
+                audio.writeframes(b"\x01\x00")
+            browser = SimpleNamespace(session_hash="browser-tab")
+            app._GRADIO_SESSIONS["browser-tab"] = SimpleNamespace(
+                last_chunk_at=0,
+                finish=AsyncMock(return_value=("Microphone words", "Done", str(wav_path))),
+            )
+            completed = await functions["stop_microphone"](browser)
+            self.assertEqual(completed[:2], ("Microphone words", "Done"))
+            self.assertEqual(completed[3], str(wav_path))
+            self.assertTrue(wav_path.exists())
+            self.assertTrue(all(update["visible"] for update in completed[4:7]))
+            self.assertTrue(completed[2]["interactive"])
+            empty = await functions["stop_microphone"](SimpleNamespace(session_hash="no-audio"))
+            self.assertEqual(empty[1], "Stopped before any audio arrived.")
+            self.assertTrue(empty[2]["interactive"])
+            cleared = functions["clear_result"](browser)
+            self.assertFalse(wav_path.exists())
+            self.assertEqual(cleared[:3], ("", "Ready", ""))
+            self.assertTrue(all(not update["visible"] for update in cleared[3:6]))
+            self.assertIsNone(cleared[6]["value"])
+            self.assertEqual(len(cleared), 9)
+            self.assertFalse(cleared[-1]["visible"])
+
+        asyncio.run(run())
+
+
+class ResultViewTests(unittest.TestCase):
+    def test_file_submit_clears_previous_result_and_clear_cancels_pending_result(self):
+        async def run():
+            demo = app.build_app()
+            functions = {fn.fn.__name__: fn for fn in demo.fns.values() if fn.fn is not None}
+            file_fn = functions["submit_file_result"]
+            clear_fn = functions["clear_result"]
+            self.assertFalse(clear_fn.queue)
+            self.assertTrue(any(file_fn._id in dep["cancels"] for dep in demo.get_config_file()["dependencies"]))
+            waiting = asyncio.Event()
+            released = asyncio.Event()
+
+            async def pending_result(*_args):
+                waiting.set()
+                await released.wait()
+                yield "Stale words", "Done"
+
+            outputs = []
+            with patch.object(app, "submit_attached_file", new=pending_result):
+
+                async def consume():
+                    async for result in file_fn.fn(*([None] * 9)):
+                        outputs.append(result)
+
+                pending = asyncio.create_task(consume())
+                await waiting.wait()
+                self.assertEqual(outputs[0][:3], ("", "Transcribing file…", ""))
+                self.assertTrue(outputs[0][3]["visible"])
+                self.assertFalse(outputs[0][4]["visible"])
+                self.assertFalse(outputs[0][5]["visible"])
+                pending.cancel()
+                clear_fn.fn()
+                released.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await pending
+                self.assertEqual(len(outputs), 1)
+
+        asyncio.run(run())
+
+    def test_result_icons_do_not_depend_on_cached_image_files(self):
+        demo = app.build_app()
+        for elem_id in ("copy-transcript", "download-recording", "clear-result", "file-submit"):
+            button = next(block for block in demo.blocks.values() if getattr(block, "elem_id", None) == elem_id)
+            self.assertIsNone(button.icon)
+            self.assertIn(f"#{elem_id}::before", app.WORKSPACE_CSS)
+        self.assertIn('#copy-transcript[data-copied="true"]::before', app.WORKSPACE_CSS)
+
+    def test_long_transcript_stays_scrollable_and_opens_at_first_line(self):
+        transcript_css = app.WORKSPACE_CSS.split("#transcript textarea {", 1)[1].split("}", 1)[0]
+        self.assertIn("overflow-y: auto", transcript_css)
+        # A disabled textarea cannot take keyboard focus, so the JS swaps it to read-only.
+        self.assertIn("transcript.disabled = false", app.WORKSPACE_JS)
+        self.assertIn("transcript.readOnly = true", app.WORKSPACE_JS)
+        complete = app.WORKSPACE_JS.split("startsWith('File transcription complete')", 1)[1]
+        self.assertIn("transcript.scrollTop = 0", complete.split("}, 200);", 1)[0])
 
 
 if __name__ == "__main__":

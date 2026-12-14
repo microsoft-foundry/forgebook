@@ -56,5 +56,5 @@ az cognitiveservices account deployment create "${target[@]}" \
     --model-name "$model" --model-format "$format" --model-version "$version" \
     --sku-name "$sku" --sku-capacity "$capacity"
 printf '%s\n' "Deployment command completed. Copy the resource endpoint below into Settings; leave Deployment name empty."
-az cognitiveservices account show "${target[@]}" --query properties.endpoint -o tsv
+az cognitiveservices account show "${target[@]}" --query 'properties.endpoints."AI Foundry API"' -o tsv
 )

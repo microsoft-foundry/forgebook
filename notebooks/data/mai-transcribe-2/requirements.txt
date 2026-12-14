@@ -1,5 +1,5 @@
 gradio==5.50.0
-fastrtc==0.0.34
+av>=19,<20
 requests>=2.32.4,<3
 soundfile>=0.13.1,<1
 websockets>=15,<16
