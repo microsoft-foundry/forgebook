@@ -109,13 +109,13 @@ Estimated time, approximate:
 > **Authentication:** MAI-Transcribe models support both API keys and keyless
 > Microsoft Entra ID authentication. This recipe uses API keys only for
 > demonstration purposes; prefer Microsoft Entra ID for production workloads.
-> To set it up, see [Configure Microsoft Entra authentication](https://learn.microsoft.com/azure/ai-services/speech-service/how-to-configure-azure-ad-auth).
+> Request tokens for the `https://ai.azure.com/.default` scope; see [Authentication and authorization in Microsoft Foundry](https://learn.microsoft.com/azure/foundry/concepts/authentication-authorization-foundry#microsoft-entra-id).
 
 ### Find the endpoint, key, and deployment
 
-In the Azure portal, open your resource and select **Keys and Endpoint**;
-use its resource endpoint and a key for the app. For live audio, open your
-project in the Foundry portal, select **Build** > **Models** > **Deploy a
+In the Foundry portal, open your project and copy the **Project endpoint** and
+**Project API key** from the **Home** page; the app accepts the project
+endpoint as is. For live audio, select **Build** > **Models** > **Deploy a
 base model**, find MAI-Transcribe-2-Streaming, and select **Deploy**. Note
 the deployment name on the Models page. The fast transcription API selects
 its model in the request and doesn't need a separate model deployment.
@@ -127,7 +127,7 @@ commands get the resource endpoint and key and list streaming deployments:
 ```bash
 RESOURCE_GROUP="<resource-group>"
 RESOURCE_NAME="<resource-name>"
-MAI_ENDPOINT="$(az cognitiveservices account show --resource-group "$RESOURCE_GROUP" --name "$RESOURCE_NAME" --query properties.endpoint -o tsv)"
+MAI_ENDPOINT="$(az cognitiveservices account show --resource-group "$RESOURCE_GROUP" --name "$RESOURCE_NAME" --query 'properties.endpoints."AI Foundry API"' -o tsv)"
 MAI_API_KEY="$(az cognitiveservices account keys list --resource-group "$RESOURCE_GROUP" --name "$RESOURCE_NAME" --query key1 -o tsv)"
 export MAI_ENDPOINT MAI_API_KEY
 az cognitiveservices account deployment list --resource-group "$RESOURCE_GROUP" --name "$RESOURCE_NAME" --query "[?properties.model.name=='MAI-Transcribe-2-Streaming'].name" -o tsv
@@ -166,7 +166,10 @@ the optional API examples.
 ## Launch the local Gradio app
 
 Run the next cell to launch the app inline in the notebook; Gradio also
-provides a local URL if you prefer a separate browser tab. Open **Settings**
+provides a local URL if you prefer a separate browser tab. To keep the app on
+your desktop, open the local URL in Microsoft Edge or Google Chrome and install
+it from the address bar. The installed app opens in its own window and works
+while this notebook's kernel is running. Open **Settings**
 on the left. The next cell displays the app and a local URL. Under **Model
 configuration**, enter the endpoint and API key for the model you want to
 use. If your streaming deployment has a custom name, enter that name under
@@ -202,7 +205,7 @@ from pathlib import Path
 APP_DIR = Path("data/mai-transcribe-2").resolve()
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
-from app import MAX_UPLOAD_BYTES, build_app  # noqa: E402
+from app import APP_ICON, MAX_UPLOAD_BYTES, build_app  # noqa: E402
 
 demo = build_app()
 demo.launch(
@@ -212,6 +215,8 @@ demo.launch(
     prevent_thread_lock=True,
     show_error=False,
     max_file_size=MAX_UPLOAD_BYTES,
+    favicon_path=APP_ICON,
+    pwa=True,
 )
 ```
 
@@ -224,11 +229,12 @@ Realtime API for streaming. Outputs can vary between runs.
 
 ### Before running the API examples
 
-- The examples use API keys, like the app. Set `MAI_API_KEY` to a key from
-  the Speech resource's **Keys and Endpoint** page in the Azure portal. If
+- The examples use API keys, like the app. Set `MAI_API_KEY` to the
+  **Project API key** from the Foundry portal **Home** page. If
   streaming uses another resource, also set `MAI_STREAMING_API_KEY`.
-- Set `MAI_ENDPOINT` to the Speech resource's HTTPS base endpoint, for example
-  `https://<resource>.services.ai.azure.com`.
+- Set `MAI_ENDPOINT` to the Foundry resource endpoint,
+  `https://<resource-name>.services.ai.azure.com`: the **Project endpoint**
+  without `/api/projects/<project>`.
 - For the streaming example, deploy MAI-Transcribe-2-Streaming. If its
   deployment name differs, set `MAI_STREAMING_DEPLOYMENT`; if it's on another
   resource, set `MAI_STREAMING_ENDPOINT` to that resource's base endpoint.
@@ -295,7 +301,7 @@ def resource_root(variable):
         or parsed.fragment
         or not host.endswith((".services.ai.azure.com", ".cognitiveservices.azure.com"))
     ):
-        raise ValueError(f"{variable} must be an HTTPS Speech resource base endpoint.")
+        raise ValueError(f"{variable} must be an HTTPS Foundry resource endpoint.")
     return f"https://{host}"
 
 
@@ -518,7 +524,7 @@ print("\nFinal:", excerpt(final, 12))
 commits. In this run, "Q2." becomes "Q3 button.", then "Q3 budget.",
 and only "Q3 budget review." moves to the committed side. Exact updates
 vary between runs; the final transcript has no speaker labels or timestamps. In
-`data/mai-transcribe-2/app.py`, `MaiRealtimeStreamHandler` applies the same
+`data/mai-transcribe-2/app.py`, `LiveTranscription` applies the same
 event rules to microphone audio.
 
 ## What the sample shows
@@ -544,7 +550,7 @@ the fast transcription API, and `stream_meeting` speaks the Realtime API's
 To reuse the sample, copy these pieces from `data/mai-transcribe-2/`:
 
 - `app.py`: `file_definition` builds file requests from app options, and
-  `MaiRealtimeStreamHandler` streams microphone audio.
+  `LiveTranscription` streams microphone audio.
 - `recipe_helpers.py`: `prepare_recording` converts audio to mono 16-kHz
   PCM WAV.
 - This notebook's `transcribe` and `stream_meeting` cells: minimal request
