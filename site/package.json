@@ -22,7 +22,7 @@
     "@tailwindcss/typography": "^0.5.20",
     "@types/jsdom": "^30.0.0",
     "@types/marked": "^6.0.0",
-    "astro": "^7.2.9",
+    "astro": "^7.5.0",
     "dompurify": "^3.4.16",
     "jsdom": "^30.0.1",
     "katex": "^0.19.0",
@@ -32,7 +32,7 @@
     "mermaid": "^11.17.2",
     "notebookjs": "^0.8.3",
     "prismjs": "^1.30.0",
-    "sharp": "^0.35.4",
+    "sharp": "^0.35.6",
     "typescript": "^6.0.3",
     "web-vitals": "^6.2.1",
     "yaml": "^2.9.1"
@@ -44,7 +44,7 @@
     "@tailwindcss/vite": "^4.3.3",
     "@types/dompurify": "^3.2.0",
     "@types/prismjs": "^1.26.6",
-    "pagefind": "^1.5.2",
+    "pagefind": "^1.6.0",
     "tailwindcss": "^4.3.3"
   },
   "engines": {
