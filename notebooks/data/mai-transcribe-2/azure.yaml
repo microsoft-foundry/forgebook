@@ -1,0 +1,9 @@
+name: mai-transcribe
+
+services:
+  web:
+    project: .
+    language: python
+    host: containerapp
+    docker:
+      remoteBuild: true
