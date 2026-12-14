@@ -11,7 +11,7 @@ ARG PIP_INDEX_URL=https://pypi.org/simple
 COPY requirements.txt .
 RUN pip install --index-url "$PIP_INDEX_URL" -r requirements.txt
 
-COPY app.py icon.svg deploy_streaming.sh ./
+COPY app.py icon.svg ./
 RUN useradd --create-home app
 USER app
 

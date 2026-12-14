@@ -10,7 +10,6 @@ import math
 import os
 import re
 import secrets
-import shlex
 import socket
 import tempfile
 import threading
@@ -41,9 +40,9 @@ def _unbroken(name: str) -> str:
 
 
 API_VERSION = "2025-10-15"
-# Fast transcription accepts files under 500 MB and under 5 hours, so the app checks both before sending.
-MAX_UPLOAD_BYTES = 500_000_000
-MAX_AUDIO_SECONDS = 5 * 60 * 60
+# MAI-Transcribe accepts files under 250 MB and under 2 hours, so the app checks both before sending.
+MAX_UPLOAD_BYTES = 250_000_000
+MAX_AUDIO_SECONDS = 2 * 60 * 60
 ALLOWED_EXTENSIONS = {".wav", ".mp3", ".flac"}
 APP_ICON = Path(__file__).with_name("icon.svg")
 STREAM_SAMPLE_RATE = 24000
@@ -71,7 +70,6 @@ LIVE_COMPLETED_STATUS = "Live transcription complete."
 SPEECH_DNS_ERROR = "Endpoint not found; nothing was sent. Check the endpoint and network."
 UNEXPECTED_SPEECH_RESPONSE = "Speech returned an unexpected response."
 LIVE_NO_TRANSCRIPT_SECONDS = 10
-DATA_DIR = Path(__file__).resolve().parent
 # MAI-Transcribe-2 language codes from the Learn "Language support" table.
 LANGUAGES = {
     "af": "Afrikaans",
@@ -1247,13 +1245,6 @@ WORKSPACE_CSS = """
 }
 #file-submit:focus-visible { outline: 3px solid #166450; outline-offset: 3px; }
 #live-mic-host.attachment-active { display: none; }
-#setup-view {
-    max-width: 1040px; margin: clamp(24px, 6vh, 64px) auto 24px; padding: 24px 28px;
-    gap: 16px; background: var(--background-fill-primary);
-    border: 1px solid var(--border-color-primary); border-radius: 20px;
-}
-#back-to-transcript { align-self: flex-start; width: auto; }
-#setup-title h2 { margin: 0; }
 :is(#settings-sidebar, #options-sidebar) {
     --block-title-text-color: var(--body-text-color);
     --block-title-text-size: 14px; --block-title-text-weight: 500;
@@ -1328,12 +1319,6 @@ WORKSPACE_CSS = """
     font-weight: 500;
 }
 #option-diarization .concept-help-button { top: 0; }
-#open-setup {
-    min-height: 44px; font-size: 14px; font-weight: 500;
-    color: var(--body-text-color); background: transparent;
-    border: 1px solid var(--border-color-primary); border-radius: 8px;
-}
-#open-setup:hover { background: #e2ebe6; }
 :is(#settings-sidebar, #options-sidebar)
     :is(input, textarea, select):focus-visible {
     outline: 2px solid #166450; outline-offset: 2px;
@@ -1399,7 +1384,7 @@ WORKSPACE_CSS = """
     color: #166450; background: #e2ebe6;
 }
 .concept-help-button svg { width: 16px; height: 16px; }
-.concept-help-button:focus-visible, .concept-help a:focus-visible, #open-setup:focus-visible {
+.concept-help-button:focus-visible, .concept-help a:focus-visible {
     outline: 2px solid #166450; outline-offset: 2px;
 }
 .concept-help {
@@ -1424,7 +1409,6 @@ WORKSPACE_CSS = """
     #composer-bar:has(#live-mic-stream) #audio-attachment {
         min-width: 0 !important; flex: 1 1 0;
     }
-    #setup-view { margin-top: 40px; padding: 16px; border-radius: 16px; }
 }
 """
 
@@ -1792,13 +1776,6 @@ WORKSPACE_JS = """() => {
                 button.title = label;
             }
         }
-        for (const [button, label] of [
-            [document.querySelectorAll('#deployment-script button.icon-button')[0], 'Download setup script'],
-            [document.querySelectorAll('#deployment-script button.icon-button')[1], 'Copy setup script'],
-        ]) {
-            button?.setAttribute('aria-label', label);
-            if (button) button.title = label;
-        }
         document.querySelectorAll('.sidebar').forEach(sidebar => {
             const toggle = sidebar.querySelector('.toggle-button');
             if (!toggle) return;
@@ -1826,10 +1803,6 @@ WORKSPACE_JS = """() => {
     const resultHeader = document.getElementById('result-header');
     if (resultHeader) new MutationObserver(labelControls).observe(
         resultHeader, {childList: true, subtree: true}
-    );
-    const scriptOutput = document.getElementById('deployment-script');
-    if (scriptOutput) new MutationObserver(labelControls).observe(
-        scriptOutput, {childList: true, subtree: true}
     );
     document.querySelectorAll('.sidebar').forEach(sidebar => new MutationObserver(labelControls).observe(
         sidebar, {attributes: true, attributeFilter: ['class'], subtree: true}
@@ -1971,17 +1944,6 @@ WORKSPACE_JS = """() => {
         }
     });
     document.addEventListener('click', event => {
-        if (event.target.closest?.('#open-setup')) {
-            const sidebar = settingsSidebar();
-            if (sidebar?.classList.contains('open')) sidebar.querySelector('.toggle-button')?.click();
-            setTimeout(() => document.getElementById('back-to-transcript')?.focus(), 250);
-            return;
-        }
-        if (event.target.closest?.('#back-to-transcript')) {
-            setTimeout(() => document.querySelector(
-                '#live-mic-stream .record-button, #audio-attachment textarea')?.focus(), 250);
-            return;
-        }
         const mic = event.target.closest?.('#live-mic-stream .record-button');
         const submit = event.target.closest?.('#file-submit, #transcribe-demo');
         if (!mic && !submit) return;
@@ -2000,45 +1962,6 @@ WORKSPACE_JS = """() => {
 }""".replace("__MAX_PREVIEW_PHRASES__", f"{MAX_PHRASES[PREVIEW_MODEL]:,}").replace(
     "__MAX_GA_PHRASES__", str(MAX_PHRASES[GA_MODEL])
 ).replace("__MAX_PHRASE_LENGTH__", str(MAX_PHRASE_LENGTH)).replace("__GA_MODEL__", GA_MODEL)
-
-
-def build_deployment_script(
-    subscription: str,
-    resource_group: str,
-    account: str,
-    capacity: float,
-    action: str,
-) -> str:
-    subscription = (subscription or "").strip()
-    resource_group = (resource_group or "").strip()
-    account = (account or "").strip()
-    if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", subscription):
-        raise gr.Error("Enter the Azure subscription ID as a GUID.")
-    if not re.fullmatch(r"[\w().-]{1,90}", resource_group) or resource_group.endswith("."):
-        raise gr.Error(
-            "Enter the resource group name using letters, numbers, underscores, hyphens, parentheses, or dots."
-        )
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{1,63}", account):
-        raise gr.Error("Enter the Foundry resource name, not a project name, endpoint, or resource ID.")
-    if (
-        isinstance(capacity, bool)
-        or not isinstance(capacity, (int, float))
-        or capacity % 1 != 0
-        or not 1 <= capacity <= 30000
-    ):
-        raise gr.Error("Enter a whole number from 1 to 30000 RPM. Your available quota may be lower.")
-    if action not in {"Check quota only", "Check and deploy"}:
-        raise gr.Error("Choose Check quota only or Check and deploy.")
-    script = (DATA_DIR / "deploy_streaming.sh").read_text(encoding="utf-8")
-    for token, value in {
-        "__SUBSCRIPTION__": shlex.quote(subscription),
-        "__RESOURCE_GROUP__": shlex.quote(resource_group),
-        "__ACCOUNT__": shlex.quote(account),
-        "__CAPACITY__": str(int(capacity)),
-        "__CHECK_ONLY__": "1" if action == "Check quota only" else "0",
-    }.items():
-        script = script.replace(token, value)
-    return script
 
 
 def build_app() -> gr.Blocks:
@@ -2086,9 +2009,6 @@ def build_app() -> gr.Blocks:
             gr.update(visible=attached),
             gr.update(open=True) if attached else gr.skip(),
         )
-
-    def show_setup(visible: bool):
-        return gr.update(visible=not visible), gr.update(visible=visible)
 
     def start_microphone(request: gr.Request | None = None):
         browser = _browser_session_id(request)
@@ -2277,12 +2197,6 @@ def build_app() -> gr.Blocks:
                     max_length=128,
                     elem_id="live-deployment",
                 )
-                open_setup = gr.Button(
-                    "Get setup command",
-                    size="sm",
-                    variant="secondary",
-                    elem_id="open-setup",
-                )
             with gr.Column(elem_id="file-settings"):
                 gr.HTML(
                     '<h3 title="File transcription">File transcription</h3>',
@@ -2375,7 +2289,7 @@ def build_app() -> gr.Blocks:
             container=False,
             elem_id="recorded-audio",
         )
-        with gr.Column(elem_id="workspace") as workspace:
+        with gr.Column(elem_id="workspace"):
             with gr.Group(elem_id="transcript-card"):
                 with gr.Row(elem_id="result-header"):
                     status = gr.Textbox(
@@ -2469,115 +2383,6 @@ def build_app() -> gr.Blocks:
                         visible=False,
                         elem_id="file-submit",
                     )
-        with gr.Column(visible=False, elem_id="setup-view") as setup_view:
-            back_to_transcript = gr.Button(
-                "← Back to transcript",
-                size="sm",
-                variant="secondary",
-                elem_id="back-to-transcript",
-            )
-            gr.Markdown("## Set up the streaming model", elem_id="setup-title")
-            gr.Markdown(
-                "Create a deployment named **MAI-Transcribe-2-Streaming**, "
-                "so the optional deployment field can stay empty.\n\n"
-                "This app only generates a script. Copy it into **Bash in Azure Cloud Shell "
-                "or WSL** after signing in with `az login`. Use an existing Foundry resource; "
-                "creating a resource or project is not part of this script.",
-            )
-            with gr.Row():
-                deploy_subscription = gr.Textbox(
-                    label="Subscription ID",
-                    placeholder="Azure subscription GUID",
-                    lines=1,
-                    max_lines=1,
-                    max_length=36,
-                    elem_id="deploy-subscription",
-                )
-                deploy_group = gr.Textbox(
-                    label="Resource group",
-                    placeholder="Resource group containing the resource",
-                    lines=1,
-                    max_lines=1,
-                    max_length=90,
-                    elem_id="deploy-group",
-                )
-                deploy_account = gr.Textbox(
-                    label="Foundry resource name",
-                    placeholder="Resource, not project",
-                    lines=1,
-                    max_lines=1,
-                    max_length=64,
-                    elem_id="deploy-account",
-                )
-            with gr.Row():
-                deploy_capacity = gr.Number(
-                    label="Requested rate limit (RPM)",
-                    value=10,
-                    minimum=1,
-                    maximum=30000,
-                    precision=0,
-                    step=1,
-                    info="The script checks your subscription's available quota.",
-                    elem_id="deploy-capacity",
-                )
-                deploy_action = gr.Radio(
-                    ["Check quota only", "Check and deploy"],
-                    value="Check quota only",
-                    label="Script action",
-                    elem_id="deploy-action",
-                )
-            gr.Markdown(
-                "**Global Standard.** The script checks the resource's current default model "
-                "version and quota. It reports any listed retirement date and stops if that "
-                "date has passed. Quota does not guarantee service capacity.\n\n"
-                "**Public preview:** no SLA; not recommended for production. Usage can incur "
-                "charges. Global Standard can process data outside your resource's Azure "
-                "geography. **Check and deploy** asks you to type `DEPLOY` in your terminal "
-                "before creating anything, and refuses to overwrite an existing deployment.\n\n"
-                "[Model documentation](https://learn.microsoft.com/azure/ai-services/speech-service/"
-                "mai-transcribe-2-streaming-realtime) · "
-                "[Azure CLI reference](https://learn.microsoft.com/cli/azure/cognitiveservices/account/deployment)"
-            )
-            generate_deployment = gr.Button(
-                "Generate script",
-                variant="secondary",
-                elem_id="generate-deployment",
-            )
-            deployment_script = gr.Code(
-                label="Bash script - review, copy, then run in your terminal",
-                language="shell",
-                interactive=False,
-                lines=10,
-                max_lines=20,
-                show_line_numbers=False,
-                elem_id="deployment-script",
-            )
-            generate_deployment.click(
-                build_deployment_script,
-                inputs=[deploy_subscription, deploy_group, deploy_account, deploy_capacity, deploy_action],
-                outputs=deployment_script,
-            )
-            for control in (
-                deploy_subscription,
-                deploy_group,
-                deploy_account,
-                deploy_capacity,
-                deploy_action,
-            ):
-                control.input(lambda: "", outputs=deployment_script, queue=False)
-
-        open_setup.click(
-            lambda: show_setup(True),
-            outputs=[workspace, setup_view],
-            queue=False,
-            api_name=False,
-        )
-        back_to_transcript.click(
-            lambda: show_setup(False),
-            outputs=[workspace, setup_view],
-            queue=False,
-            api_name=False,
-        )
         live_result_outputs = [
             live_transcript,
             status,

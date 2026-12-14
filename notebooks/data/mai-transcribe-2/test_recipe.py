@@ -6,10 +6,8 @@ import base64
 import hashlib
 import json
 import os
-import shlex
-import shutil
+import re
 import socket
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -145,15 +143,18 @@ class FixtureTests(unittest.TestCase):
         post = Mock(return_value=response)
         namespace = {
             "os": os,
+            "re": re,
             "urlsplit": urlsplit,
             "json": json,
             "requests": SimpleNamespace(post=post),
             "AUDIO": TEST_AUDIO,
         }
-        with patch.dict(
-            os.environ, {"MAI_ENDPOINT": "https://example.services.ai.azure.com", "MAI_API_KEY": " test-key "}
-        ):
+        project = "https://example.services.ai.azure.com/api/projects/demo/"
+        with patch.dict(os.environ, {"MAI_ENDPOINT": project, "MAI_API_KEY": " test-key "}):
             exec(CELLS["request-helper"], namespace)
+        with patch.dict(os.environ, {"MAI_ENDPOINT": "https://example.cognitiveservices.azure.com/api/projects/demo"}):
+            with self.assertRaisesRegex(ValueError, "resource or project endpoint"):
+                namespace["resource_root"]("MAI_ENDPOINT")
         definition = {
             "enhancedMode": {
                 "enabled": True,
@@ -338,7 +339,7 @@ class EndpointAndUploadTests(unittest.TestCase):
             oversized = Path(temp_dir) / "large.wav"
             with oversized.open("wb") as file:
                 file.truncate(app.MAX_UPLOAD_BYTES)
-            with self.assertRaisesRegex(ValueError, "under 500 MB"):
+            with self.assertRaisesRegex(ValueError, "under 250 MB"):
                 app.validate_audio(str(oversized))
 
         with self.assertRaisesRegex(ValueError, "recorded or attached"):
@@ -346,20 +347,17 @@ class EndpointAndUploadTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "recorded or attached"):
             app.validate_audio(str(MEDIA_DIR / "07-meeting-sample.m4a"))
 
-    def test_two_hour_live_recording_and_upload_limit_preserve_the_original_file(self):
-        two_hour_wav_bytes = app.MAX_RECORDING_BYTES + 44
+    def test_upload_limit_preserves_the_original_file(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            for size in (two_hour_wav_bytes, app.MAX_UPLOAD_BYTES - 1):
-                with self.subTest(size=size):
-                    audio_path = Path(temp_dir) / "meeting.wav"
-                    with audio_path.open("wb") as file:
-                        file.truncate(size)
-                    self.assertEqual(app.validate_audio({"files": [str(audio_path)]}), audio_path)
-                    self.assertEqual(audio_path.stat().st_size, size)
+            audio_path = Path(temp_dir) / "meeting.wav"
+            with audio_path.open("wb") as file:
+                file.truncate(app.MAX_UPLOAD_BYTES - 1)
+            self.assertEqual(app.validate_audio({"files": [str(audio_path)]}), audio_path)
+            self.assertEqual(audio_path.stat().st_size, app.MAX_UPLOAD_BYTES - 1)
 
-    def test_uploaded_audio_must_be_under_five_hours(self):
+    def test_uploaded_audio_must_be_under_two_hours(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            # At 1 Hz, a 5-hour WAV is only 36 KB.
+            # At 1 Hz, a 2-hour WAV is only 14 KB.
             for seconds, accepted in ((app.MAX_AUDIO_SECONDS - 1, True), (app.MAX_AUDIO_SECONDS, False)):
                 with self.subTest(seconds=seconds):
                     audio_path = Path(temp_dir) / f"long-{seconds}.wav"
@@ -371,7 +369,7 @@ class EndpointAndUploadTests(unittest.TestCase):
                     if accepted:
                         self.assertEqual(app.validate_audio(str(audio_path)), audio_path)
                     else:
-                        with self.assertRaisesRegex(ValueError, "under 5 hours"):
+                        with self.assertRaisesRegex(ValueError, "under 2 hours"):
                             app.validate_audio(str(audio_path))
 
 
@@ -647,12 +645,8 @@ class TranscriptionTests(unittest.TestCase):
         self.assertLess(options_ids.index(by_elem["language-note"]), options_ids.index(by_elem["file-only-note"]))
         self.assertLess(options_ids.index(by_elem["file-only-note"]), options_ids.index(by_elem["batch-model"]))
         self.assertLess(options_ids.index(by_elem["batch-model"]), options_ids.index(by_elem["file-style"]))
-        setup = next(c for c in config["components"] if c["props"].get("elem_id") == "setup-view")
-        self.assertFalse(setup["props"]["visible"])
         self.assertTrue(
             {
-                "open-setup",
-                "back-to-transcript",
                 "option-language",
                 "file-style",
                 "option-diarization",
@@ -779,17 +773,6 @@ class TranscriptionTests(unittest.TestCase):
                 self.assertEqual(note(language, app.GA_MODEL), "")
             warning.assert_not_called()
 
-    def test_setup_view_toggles_without_resetting_state(self):
-        demo = app.build_app()
-        config = demo.get_config_file()
-        ids = {c["props"].get("elem_id"): c["id"] for c in config["components"]}
-        for button, workspace_visible in (("open-setup", False), ("back-to-transcript", True)):
-            dep = next(d for d in config["dependencies"] if (ids[button], "click") in d["targets"])
-            self.assertEqual(dep["outputs"], [ids["workspace"], ids["setup-view"]])
-            workspace, setup = demo.fns[dep["id"]].fn()
-            self.assertEqual(workspace["visible"], workspace_visible)
-            self.assertEqual(setup["visible"], not workspace_visible)
-
     def test_explicit_file_submission_is_batch_only_and_allows_deliberate_repeat(self):
         async def run():
             with (
@@ -832,141 +815,6 @@ class TranscriptionTests(unittest.TestCase):
                 live.assert_not_called()
 
         asyncio.run(run())
-
-
-class DeploymentScriptTests(unittest.TestCase):
-    subscription = "00000000-0000-0000-0000-000000000001"
-
-    def script(self, action="Check quota only", capacity=10):
-        return app.build_deployment_script(
-            self.subscription,
-            "rg-test",
-            "foundry-test",
-            capacity,
-            action,
-        )
-
-    def run_script(self, action="Check quota only", confirmation="", **overrides):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            executable = root / "az"
-            fixture = root / "az_fixture.py"
-            fixture.write_text(
-                "import json, os, sys\n"
-                "args = sys.argv[1:]\n"
-                "with open(os.environ['CALL_LOG'], 'a') as log:\n"
-                "    log.write(json.dumps(args) + '\\n')\n"
-                "if os.environ.get('AZ_FAIL'):\n"
-                "    sys.exit('Authorization failed in fixture')\n"
-                "if args[:3] == ['cognitiveservices', 'account', 'show']:\n"
-                "    print('eastus2' if 'location' in args else 'https://fixture.services.ai.azure.com')\n"
-                "elif args[:3] == ['cognitiveservices', 'account', 'list-models']:\n"
-                "    if not os.environ.get('NO_MODEL'):\n"
-                "        print('2026-08-06\\tMicrosoft\\t' + os.environ.get('RETIREMENT', '2099-12-04T00:00:00Z')\n"
-                "              + '\\tAIServices.GlobalStandard.MAI-Transcribe-2-Streaming\\t'\n"
-                "              + os.environ.get('RATE', '1.0') + '\\t60.0')\n"
-                "elif args[:3] == ['cognitiveservices', 'usage', 'list']:\n"
-                "    if not os.environ.get('NO_QUOTA'):\n"
-                "        print('0.0\\t' + os.environ.get('QUOTA_LIMIT', '10.0') + '\\tGlobal')\n"
-                "elif args[:4] == ['cognitiveservices', 'account', 'deployment', 'list']:\n"
-                "    print('MAI-Transcribe-2-Streaming' if os.environ.get('EXISTING') else '')\n"
-                "elif args[:4] == ['cognitiveservices', 'account', 'deployment', 'create']:\n"
-                "    print('Fixture create command; no Azure call')\n"
-                "else:\n"
-                "    sys.exit('Unexpected CLI command in fixture')\n",
-                encoding="utf-8",
-            )
-            executable.write_text(
-                "#!/usr/bin/env bash\n"
-                f"exec {shlex.quote(Path(sys.executable).as_posix())} "
-                f'{shlex.quote(fixture.as_posix())} "$@"\n',
-                encoding="utf-8",
-                newline="\n",
-            )
-            executable.chmod(0o755)
-            script = root / "setup.sh"
-            script.write_text(self.script(action), encoding="utf-8", newline="\n")
-            confirmation_file = root / "confirmation.txt"
-            confirmation_file.write_bytes(confirmation.encode("utf-8"))
-            log = root / "calls.jsonl"
-            bash = shutil.which("bash")
-            self.assertIsNotNone(bash, "Bash is required to exercise the setup script.")
-            with confirmation_file.open("rb") as stdin:
-                result = subprocess.run(
-                    [bash, script.as_posix()],
-                    stdin=stdin,
-                    text=True,
-                    capture_output=True,
-                    timeout=15,
-                    check=False,
-                    env={
-                        **os.environ,
-                        "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
-                        "CALL_LOG": str(log),
-                        **overrides,
-                    },
-                )
-            self.assertTrue(log.is_file(), result.stderr)
-            calls = [json.loads(line) for line in log.read_text().splitlines()]
-            creates = [call for call in calls if call[:4] == ["cognitiveservices", "account", "deployment", "create"]]
-            return result, creates
-
-    def test_bad_target_or_capacity_never_produces_a_runnable_script(self):
-        valid = [self.subscription, "rg-test", "foundry-test", 10, "Check quota only"]
-        for index, value in (
-            (0, "not-a-subscription"),
-            (1, "rg;echo injected"),
-            (2, "$(echo injected)"),
-            (3, 0),
-            (3, 1.5),
-            (3, float("nan")),
-            (4, "unexpected"),
-        ):
-            with self.subTest(index=index, value=value):
-                args = valid.copy()
-                args[index] = value
-                with self.assertRaises(app.gr.Error):
-                    app.build_deployment_script(*args)
-
-    def test_preflight_and_confirmation_gate_creation(self):
-        for action, confirmation, expected_creates in (
-            ("Check quota only", "DEPLOY\n", 0),
-            ("Check and deploy", "\n", 0),
-            ("Check and deploy", "DEPLOY\n", 1),
-        ):
-            with self.subTest(action=action, confirmation=confirmation):
-                result, creates = self.run_script(action, confirmation)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(len(creates), expected_creates)
-                self.assertIn("Available: 10 RPM", result.stdout)
-                if creates:
-                    flags = creates[0]
-                    for flag, expected in (
-                        ("--deployment-name", "MAI-Transcribe-2-Streaming"),
-                        ("--model-name", "MAI-Transcribe-2-Streaming"),
-                        ("--model-format", "Microsoft"),
-                        ("--model-version", "2026-08-06"),
-                        ("--sku-name", "GlobalStandard"),
-                        ("--sku-capacity", "10"),
-                        ("--subscription", self.subscription),
-                    ):
-                        self.assertEqual(flags[flags.index(flag) + 1], expected)
-
-    def test_failed_checks_cannot_reach_creation_even_with_confirmation(self):
-        for environment, message in (
-            ({"QUOTA_LIMIT": "9.0"}, "Insufficient unallocated quota"),
-            ({"EXISTING": "1"}, "already exists"),
-            ({"RETIREMENT": "2000-01-01T00:00:00Z"}, "retirement date"),
-            ({"NO_MODEL": "1"}, "No unique default model"),
-            ({"NO_QUOTA": "1"}, "No unique quota entry"),
-            ({"RATE": "1000.0"}, "capacity units have changed"),
-            ({"AZ_FAIL": "1"}, "Authorization failed"),
-        ):
-            with self.subTest(environment=environment):
-                result, creates = self.run_script("Check and deploy", "DEPLOY\n", **environment)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(message, result.stderr)
-                self.assertEqual(creates, [])
 
 
 class TranscriptionOptionTests(unittest.TestCase):
