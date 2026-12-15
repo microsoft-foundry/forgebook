@@ -40,6 +40,7 @@ def _unbroken(name: str) -> str:
 
 
 API_VERSION = "2025-10-15"
+RESOURCE_DOMAINS = ("cognitiveservices.azure.com", "services.ai.azure.com")
 # MAI-Transcribe accepts files under 250 MB and under 2 hours, so the app checks both before sending.
 MAX_UPLOAD_BYTES = 250_000_000
 MAX_AUDIO_SECONDS = 2 * 60 * 60
@@ -296,12 +297,12 @@ def validate_endpoint(value: str) -> str:
     project_path = hostname.endswith(".services.ai.azure.com") and re.fullmatch(
         r"/api/projects/[A-Za-z0-9][A-Za-z0-9_.-]*/?", parsed.path
     )
+    resource, _, domain = hostname.partition(".")
     if (
         parsed.scheme != "https"
-        or not re.fullmatch(
-            r"[a-z0-9][a-z0-9-]*\.(cognitiveservices\.azure\.com|services\.ai\.azure\.com)",
-            hostname,
-        )
+        # String checks, not a regex, keep host validation linear for any input.
+        or domain not in RESOURCE_DOMAINS
+        or not (resource.isascii() and resource[:1].isalnum() and resource.replace("-", "").isalnum())
         or parsed.netloc.lower() != hostname
         or (parsed.path not in ("", "/") and not project_path)
         or parsed.query
