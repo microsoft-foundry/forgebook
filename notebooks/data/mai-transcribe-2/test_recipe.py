@@ -862,8 +862,8 @@ class TranscriptionOptionTests(unittest.TestCase):
         preview_limit = app.MAX_PHRASES[app.PREVIEW_MODEL]
         with self.assertRaisesRegex(ValueError, "MAI-Transcribe-2.5 accepts up to 10,000"):
             app.file_definition("Clean", phrases="\n".join(f"p{i}" for i in range(preview_limit + 1)))
-        long_phrases = "\n".join(f"{i}" + " w" * 48 for i in range(210))
-        self.assertEqual(len(app.file_definition("Clean", phrases=long_phrases)["phraseList"]["phrases"]), 210)
+        long_phrases = "\n".join(f"{i}" + " w" * 23 for i in range(500))
+        self.assertEqual(len(app.file_definition("Clean", phrases=long_phrases)["phraseList"]["phrases"]), 500)
         two_word = "\n".join(f"Contoso {i}" for i in range(150))
         ga_two_word = app.file_definition("Clean", model=app.GA_MODEL, phrases=two_word)
         self.assertEqual(len(ga_two_word["phraseList"]["phrases"]), 150)

@@ -145,7 +145,8 @@ STYLES = ("Verbatim", "Clean")
 TIMESTAMPS = ("None", "Segment", "Word")
 # Keyword-biasing limits from the Learn "Use a MAI-Transcribe model" table.
 MAX_PHRASES = {PREVIEW_MODEL: 10_000, GA_MODEL: 200}
-MAX_PHRASE_LENGTH = 100
+# The service rejects longer phrases: "Context keywords cannot be longer than 50 characters."
+MAX_PHRASE_LENGTH = 50
 
 
 def validate_file_model(value: str) -> str:
