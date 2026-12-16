@@ -344,3 +344,15 @@
     - indexes
     - azure-ai-search
     - python-sdk
+
+- slug: functions-upgrade-analyst
+  path: notebooks/functions-upgrade-analyst.ipynb
+  title: "Audit Azure Functions upgrades with a Foundry agent"
+  description: "Use Microsoft Learn MCP and Code Interpreter in a Foundry Prompt Agent to turn an Azure Functions inventory into a cited upgrade backlog."
+  authors:
+    - github: balapv
+  tags:
+    - prompt-agents
+    - mcp
+    - code-interpreter
+    - responses
