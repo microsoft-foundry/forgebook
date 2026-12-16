@@ -88,6 +88,8 @@ PNG, JPEG, WebP, GIF and SVG sources are rendered to a static shareable PNG with
 
 Do **not** set a date when drafting. The UTC day the slug first appeared on `main` is its publication date (June 2, 2026 for pre-launch recipes). A PR preview for a new slug has no publication date. Full Git history is required to build; in a local clone, keep `origin/main` current.
 
+On the PR preview homepage, **In this PR** opens first for new recipes and recipes with a `revision` increase. They also appear first in **All** under the default date sort. The preview keeps the dates from `main` until merge.
+
 For a substantive revision (for example, a new API walkthrough or a materially changed result), set `revision: 2` on the existing slug; increment it again for the next substantive revision. The day the increase reaches `main` becomes **Updated** and moves the recipe back into Latest. Its original publication date and RSS `pubDate` stay intact. Typo fixes and image-only changes need no bump; keep any existing revision number.
 
 ## Notebook Guidelines

@@ -49,7 +49,7 @@ test.describe("Site Navigation", () => {
 
     const featured = page.getByRole("region", { name: "Featured recipes" });
     await expect(featured).toBeVisible();
-    await expect(featured.getByRole("tab", { name: "Popular" })).toHaveAttribute("aria-selected", "true");
+    await featured.getByRole("tab", { name: "Popular" }).click();
 
     const popular = featured.getByRole("tabpanel", { name: "Popular" });
     await expect(popular).toBeVisible();

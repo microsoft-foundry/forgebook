@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "yaml";
 import type { Loader } from "astro/loaders";
-import { publicationHistory, revisionOf } from "./lib/publication";
+import { publicationHistory, recipePublication } from "./lib/publication";
 import { validateFeaturedImage, type FeaturedImage } from "./lib/featured-image.mts";
 
 // Define the Author schema
@@ -48,12 +48,10 @@ function registryLoader(): Loader {
       const draftSnapshot = import.meta.env.DEV && !fs.existsSync(path.join(repoRoot, ".git"));
       if (draftSnapshot) logger.info("Draft snapshot: no public release dates.");
       const history = draftSnapshot ? undefined : publicationHistory(repoRoot);
+      const isPrPreview = !draftSnapshot && /\/preview\/pr-\d+\/?$/.test(import.meta.env.BASE_URL);
 
       for (const entry of entries) {
-        const published = history?.get(entry.slug);
-        if (revisionOf(entry) < (published?.revision ?? 1)) {
-          throw new Error(`${entry.slug}: do not remove or decrease a published revision`);
-        }
+        const publication = recipePublication(entry, history?.get(entry.slug), isPrPreview);
         if (entry.featuredImage !== undefined) validateFeaturedImage(repoRoot, entry.featuredImage);
         const notebookPath = path.join(repoRoot, entry.path);
 
@@ -76,8 +74,7 @@ function registryLoader(): Loader {
           id: entry.slug,
           data: {
             ...entry,
-            date: entry.date ?? published?.date,
-            updated: published?.updated,
+            ...publication,
             notebook: notebookJson,
           },
         });
@@ -97,6 +94,7 @@ function registryLoader(): Loader {
       description: z.string().optional(),
       date: z.string().optional(),
       updated: z.string().optional(),
+      inPr: z.boolean(),
       featuredImage: z.object({ path: z.string(), alt: z.string() }).optional(),
       authors: z.array(authorSchema),
       tags: z.array(z.string()).optional(),
