@@ -1,0 +1,11 @@
+app_name,owner_team,os,hosting_plan,plan_sku,functions_host,worker_runtime,runtime_version
+ps-automation,Cloud Operations,Windows,Premium,EP1,4.x,PowerShell,7.4
+pricing-engine,Commerce,Windows,Dedicated (App Service),P1v3,4.x,.NET (isolated worker),10
+orders-api,Commerce,Windows,Premium,EP2,4.x,.NET (in-process),8
+legacy-sync,Finance,Windows,Consumption,Y1,1.x,.NET Framework (in-process),4.8
+invoice-processor,Finance,Linux,Consumption,Y1,4.x,Python,3.11
+image-resizer,Media,Linux,Consumption,Y1,4.x,Node.js,20
+reports-gen,Analytics,Linux,Dedicated (App Service),P1v3,4.x,Java,11
+notifications,Platform,Linux,Flex Consumption,FC1,4.x,Node.js,22
+telemetry-ingest,Platform,Linux,Flex Consumption,FC1,4.x,Python,3.13
+webhook-relay,Platform,Linux,Consumption,Y1,4.x,Java,17
