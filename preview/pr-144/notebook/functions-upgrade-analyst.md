@@ -2,6 +2,11 @@ Turn an Azure Functions inventory into a cited upgrade backlog without looking u
 
 A Microsoft Foundry Prompt Agent uses two tools in one Responses API request: Microsoft Learn MCP looks up support guidance, and Code Interpreter reads the inventory and writes `upgrade_plan.csv`. Use this pattern when a decision depends on changing public guidance and you need a file someone can review. Keep the tool loop in Foundry, but check the file in your application before acting on it. The agent doesn't connect to or modify any Function apps.
 
+**By the end of this recipe, you'll be able to:**
+- Configure a Prompt Agent to combine Microsoft Learn MCP research and Code Interpreter file generation in a Responses API request.
+- Retrieve a generated CSV from the response's file citation and save it locally.
+- Validate the CSV schema, inventory coverage, deadlines, source URLs, and known sample cases before using the backlog.
+
 ## Prerequisites
 
 - Python 3.11 or later and a Jupyter notebook kernel. Open this notebook from your Forgebook clone; the sample CSV is included.
@@ -264,3 +269,9 @@ credential.close()
 | CSV fails a spot check | Compare the cited page with the input row. Fix missing inventory fields or tighten the instructions before relying on the results. |
 
 To try a different planning horizon, change `cutoff` and update the spot checks to match. For your own inventory, replace the sample and its two known cases with a small set of apps you have already assessed. Keep the same boundary: let Foundry use tools to produce the file, then check the evidence and output contract before importing it into a backlog.
+
+## What you accomplished
+
+- Configured one Prompt Agent request to use Microsoft Learn MCP for support guidance and Code Interpreter to create `upgrade_plan.csv`.
+- Retrieved the generated CSV from the response's file citation and saved it under `artifacts/`.
+- Checked the CSV schema, inventory coverage, owner teams, deadline range and order, Microsoft Learn URL domains, and two known sample deadlines. The checks verify the source domain, not that each page supports the agent's claim; review the cited evidence and upgrade path before assigning work.
