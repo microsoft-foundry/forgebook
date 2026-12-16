@@ -72,7 +72,15 @@ if not inventory_path.is_file():
     raise FileNotFoundError("Open the notebook from the Forgebook clone or its notebooks folder.")
 
 with inventory_path.open(encoding="utf-8-sig", newline="") as csv_file:
-    inventory = {row["app_name"]: row for row in csv.DictReader(csv_file)}
+    inventory_rows = list(csv.DictReader(csv_file))
+
+inventory = {}
+for row in inventory_rows:
+    app_name = row["app_name"].strip()
+    if not app_name or app_name in inventory:
+        raise ValueError(f"Inventory app_name is blank or duplicated: {app_name!r}")
+    row["app_name"] = app_name
+    inventory[app_name] = row
 
 print(f"{len(inventory)} apps in the sample inventory")
 for row in list(inventory.values())[:4]:
@@ -98,26 +106,40 @@ print(f"Uploaded {inventory_path.name} to the project.")
 **How to adapt:** Keep the output columns explicit. Change the research criteria and cutoff for another inventory, but keep the source URL and leave a date blank when the docs don't give one. The [Prompt Agent API](https://learn.microsoft.com/en-us/azure/foundry/agents/quickstarts/prompt-agent) saves the instructions and tool configuration as a version.
 
 ```python
-backlog_columns = ["app_name", "owner_team", "deadline", "issue", "recommended_action", "source_url"]
+backlog_columns = ["app_name", "owner_team", "assessment_status", "deadline", "issue", "recommended_action", "source_url", "assessment_notes"]
 instructions = f"""You assess upgrade readiness for Azure Functions apps.
-Use Code Interpreter to read the attached inventory. For every app, check the
+Use Code Interpreter to read the attached inventory. Assess every app exactly
+once; never omit an app. For every app, check the
 Functions host, worker runtime, and hosting plan using Microsoft Learn search
 and fetch. Search by product and version, not by app name or owner.
 
 Include apps with a documented end-of-support deadline on or before the cutoff,
 or apps that Microsoft Learn explicitly lists as unsupported without giving a date.
-Write one row per flagged app, using the earliest applicable deadline and a
-supported upgrade path for its OS and plan.
+For flagged apps, use the earliest applicable deadline and a supported
+upgrade path for its OS and plan.
 Use YYYY-MM-DD for an exact deadline, YYYY-MM if the source only gives a month,
 or a blank deadline if the app is already unsupported but no date is documented.
 Do not infer an exact day. Sort known deadlines earliest first, with month-only
 dates first within their month and blank deadlines last.
 
-Use Python to write a UTF-8 CSV named upgrade_plan.csv with these exact columns:
+The CSV is a complete assessment register. Use these exact columns:
 {','.join(backlog_columns)}
-Preserve the inventory app name and owner, and use a Microsoft Learn page that
-supports the finding in source_url. Return a link to the generated file. In the
-answer, report how many apps you checked and name any you couldn't assess.
+Write exactly one row per inventory app, preserving app_name and owner_team.
+Set assessment_status to exactly one of: flagged, reviewed_no_action, or
+unable_to_assess. For flagged rows, fill deadline (blank only when the app is
+already unsupported and no date is documented), issue, recommended_action,
+source_url, and assessment_notes. source_url must be a Microsoft Learn page
+supporting the finding. For reviewed_no_action rows, leave deadline, issue, and
+recommended_action blank; provide a Microsoft Learn source_url and explain in
+assessment_notes why no qualifying issue was found by the cutoff. For
+unable_to_assess rows, leave deadline, issue, recommended_action, and source_url
+blank and explain what information or guidance was missing in assessment_notes.
+Do not invent a status or infer a result when evidence is insufficient. Sort
+flagged rows first by documented deadline (earliest first, month-only before
+exact dates within a month, blank dates last), then list reviewed_no_action and
+unable_to_assess rows in inventory order. Write a UTF-8 CSV named
+upgrade_plan.csv and return a link to it. In your answer, report counts for all
+three statuses and name apps that could not be assessed.
 """
 
 agent = project.agents.create_version(
@@ -185,7 +207,7 @@ csv_bytes = client.containers.files.content.retrieve(file_id, container_id=conta
 
 ## 6. Check the result before saving it
 
-Check that the file has the promised columns, refers only to apps in the inventory, and respects the cutoff and sort order. The link check verifies the source domain, not that the page supports the claim.
+The CSV is a complete assessment register, not just a list of flagged apps. Check that every inventory app appears exactly once with one of three statuses: `flagged`, `reviewed_no_action`, or `unable_to_assess`. Flagged rows are backlog items; the other statuses make omissions visible. The code checks app names, owner teams, required evidence for each status, cutoff, and flagged-row sort order. The link check verifies the source domain, not that the page supports the claim.
 
 For this sample, [the Functions runtime support table](https://learn.microsoft.com/en-us/azure/azure-functions/functions-versions) gives two useful spot checks:
 
@@ -194,41 +216,72 @@ For this sample, [the Functions runtime support table](https://learn.microsoft.c
 | `legacy-sync`: Functions host 1.x | 2026-09-14 | Migrate to host 4.x |
 | `orders-api`: .NET 8 in-process on host 4.x | 2026-11-10 | Move to the isolated worker model |
 
-The rest of the backlog can change as the docs change. Review the cited evidence and the proposed upgrade path before assigning work, especially where a language upgrade also requires a hosting plan change.
+The remaining apps should each have an explicit assessment status. Results can change as the docs change; review the cited evidence and proposed upgrade paths before assigning work, especially where a language upgrade also requires a hosting plan change.
 
 ```python
 reader = csv.DictReader(StringIO(csv_bytes.decode("utf-8-sig"), newline=""))
 if reader.fieldnames != backlog_columns:
     raise ValueError(f"Unexpected CSV columns: {reader.fieldnames}")
 
+assessed_apps = {}
 reported_deadlines = {}
 sort_keys = []
 for row in reader:
     if None in row or any(value is None for value in row.values()):
         raise ValueError(f"Malformed CSV row at line {reader.line_num}.")
-    app_name, deadline = row["app_name"], row["deadline"]
-    if app_name not in inventory or app_name in reported_deadlines:
-        raise ValueError(f"Unknown or duplicate app in the backlog: {app_name}")
+    app_name = row["app_name"]
+    status = row["assessment_status"]
+    deadline = row["deadline"]
+    if app_name not in inventory or app_name in assessed_apps:
+        raise ValueError(f"Unknown or duplicate app in the assessment: {app_name}")
     if row["owner_team"] != inventory[app_name]["owner_team"]:
         raise ValueError(f"Owner differs from the inventory for {app_name}.")
-    source = urlsplit(row["source_url"])
-    if source.scheme != "https" or source.netloc != "learn.microsoft.com":
-        raise ValueError(f"Expected a Microsoft Learn source URL for {app_name}.")
-    if not row["issue"].strip() or not row["recommended_action"].strip():
-        raise ValueError(f"Missing issue or upgrade path for {app_name}.")
-    if deadline:
+    if status not in {"flagged", "reviewed_no_action", "unable_to_assess"}:
+        raise ValueError(f"Invalid assessment status for {app_name}: {status}")
+
+    source_url = row["source_url"].strip()
+    if source_url:
+        source = urlsplit(source_url)
+        if source.scheme != "https" or source.netloc != "learn.microsoft.com":
+            raise ValueError(f"Expected a Microsoft Learn source URL for {app_name}.")
+
+    if status == "flagged":
+        if not row["issue"].strip() or not row["recommended_action"].strip() or not source_url:
+            raise ValueError(f"Flagged app is missing its issue, action, or source: {app_name}")
+    elif status == "reviewed_no_action":
+        if deadline or row["issue"].strip() or row["recommended_action"].strip() or not source_url:
+            raise ValueError(f"No-action assessment has inconsistent finding fields: {app_name}")
+        if not row["assessment_notes"].strip():
+            raise ValueError(f"No-action assessment needs an explanation: {app_name}")
+    else:
+        if deadline or row["issue"].strip() or row["recommended_action"].strip() or source_url:
+            raise ValueError(f"Unable-to-assess row must not claim a finding: {app_name}")
+        if not row["assessment_notes"].strip():
+            raise ValueError(f"Unable-to-assess row needs an explanation: {app_name}")
+
+    if status == "flagged" and deadline:
         normalized = f"{deadline}-01" if len(deadline) == 7 else deadline
         parsed = date.fromisoformat(normalized)
         if parsed.isoformat() != normalized or parsed > cutoff:
             raise ValueError(f"Invalid or out-of-scope deadline for {app_name}: {deadline}")
-    sort_keys.append((not deadline, deadline))
-    reported_deadlines[app_name] = deadline
+    if status == "flagged":
+        sort_keys.append((not deadline, deadline))
+        reported_deadlines[app_name] = deadline
+    assessed_apps[app_name] = status
+
+missing_apps = set(inventory) - set(assessed_apps)
+if missing_apps:
+    raise ValueError(f"Inventory apps missing from assessment: {sorted(missing_apps)}")
+if set(assessed_apps) != set(inventory):
+    raise ValueError("Assessment app names do not match the inventory.")
 
 if sort_keys != sorted(sort_keys):
-    raise ValueError("Sort documented deadlines earliest first and blank deadlines last.")
+    raise ValueError("Sort flagged deadlines earliest first and blank deadlines last.")
 
 expected_deadlines = {"legacy-sync": "2026-09-14", "orders-api": "2026-11-10"}
 for app_name, expected in expected_deadlines.items():
+    if assessed_apps.get(app_name) != "flagged":
+        raise ValueError(f"Sample spot check: {app_name} must be flagged.")
     actual = reported_deadlines.get(app_name)
     if actual != expected:
         raise ValueError(f"Sample spot check: {app_name} expected {expected}, got {actual}.")
@@ -236,7 +289,11 @@ for app_name, expected in expected_deadlines.items():
 output_path = Path("artifacts") / backlog_name
 output_path.parent.mkdir(exist_ok=True)
 output_path.write_bytes(csv_bytes)
-print(f"Saved {len(reported_deadlines)} backlog rows to {output_path}. Both sample deadlines matched.")
+status_counts = {status: list(assessed_apps.values()).count(status) for status in ("flagged", "reviewed_no_action", "unable_to_assess")}
+unable_to_assess = [name for name, status in assessed_apps.items() if status == "unable_to_assess"]
+print(f"Saved assessments for {len(assessed_apps)} inventory apps to {output_path}.")
+print(f"Status counts: {status_counts}; unable to assess: {unable_to_assess or 'none'}.")
+print("Both sample deadlines matched.")
 ```
 
 ## Cleanup
@@ -274,4 +331,4 @@ To try a different planning horizon, change `cutoff` and update the spot checks 
 
 - Configured one Prompt Agent request to use Microsoft Learn MCP for support guidance and Code Interpreter to create `upgrade_plan.csv`.
 - Retrieved the generated CSV from the response's file citation and saved it under `artifacts/`.
-- Checked the CSV schema, inventory coverage, owner teams, deadline range and order, Microsoft Learn URL domains, and two known sample deadlines. The checks verify the source domain, not that each page supports the agent's claim; review the cited evidence and upgrade path before assigning work.
+- Checked that every inventory app appears exactly once as `flagged`, `reviewed_no_action`, or `unable_to_assess`, then validated owner teams, required evidence, flagged deadlines and order, Microsoft Learn URL domains, and two known sample deadlines. The checks verify the source domain, not that each page supports the agent's claim; review the cited evidence and upgrade path before assigning work.
