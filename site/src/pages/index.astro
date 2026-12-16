@@ -30,34 +30,35 @@ const notebooks = notebooksCollection.map((entry) => ({
   description: entry.data.description,
   date: entry.data.date,
   updated: entry.data.updated,
+  inPr: entry.data.inPr,
   latest: entry.data.updated ?? entry.data.date ?? "",
   authors: entry.data.authors,
   tags: entry.data.tags,
 })).sort((a, b) => b.latest.localeCompare(a.latest) || a.title.localeCompare(b.title));
 
-// Build the "Popular" carousel from analytics-backed entries only.
+// Keep real dates for freshness, but put new recipes before pending revisions in PR previews.
+const previewNotebooks = notebooks.filter((n) => n.inPr)
+  .sort((a, b) => Number(Boolean(a.date)) - Number(Boolean(b.date)));
+const catalog = [...previewNotebooks, ...notebooks.filter((n) => !n.inPr)];
+
 type NotebookSummary = (typeof notebooks)[number];
-type PopularNotebook = NotebookSummary & { viewCount: number };
 const notebookBySlug = new Map(notebooks.map((n) => [n.slug, n]));
 const popularNotebooks = [...popularData.notebooks]
   .sort((a, b) => b.recentViews - a.recentViews)
   .slice(0, 6)
-  .map((popular) => {
-    const notebook = notebookBySlug.get(popular.slug);
-    if (!notebook) return undefined;
+  .map((popular) => notebookBySlug.get(popular.slug))
+  .filter((notebook): notebook is NotebookSummary => Boolean(notebook));
 
-    return { ...notebook, viewCount: popular.views };
-  })
-  .filter((notebook): notebook is PopularNotebook => Boolean(notebook));
-
-// Popular needs rankings that match a current recipe and at least 12 recipes. New and updated lists every recipe first
-// published or revised in the last 30 days, newest first; without Popular it stands alone under its own heading, and
-// with neither the catalog comes first. Any fresh recipe puts a carousel on the page, so the legend always sits by it.
 const now = Date.now();
 const profiles = loadAuthorsCache();
 const freshNotebooks = notebooks.filter((notebook) => freshnessStatus(notebook, now));
 const showPopular = popularNotebooks.length > 0 && notebooks.length >= 12;
 const showLegend = freshNotebooks.length > 0;
+const featured: { id: string; label: string; recipes: NotebookSummary[] }[] = [];
+if (previewNotebooks.length) featured.push({ id: "preview", label: "In this PR", recipes: previewNotebooks });
+if (showPopular) featured.push({ id: "popular", label: "Popular", recipes: popularNotebooks });
+if (showPopular || freshNotebooks.length) featured.push({ id: "fresh", label: "New and updated", recipes: freshNotebooks });
+const hasTabs = featured.length > 1;
 
 // Collect tags actually used by current notebooks, preserving order
 const usedTagsSet = new Set<string>();
@@ -95,63 +96,41 @@ const homeSchema = buildHomeSchema({
         )
       }
       {
-        showPopular && (
+        featured.length > 0 && (
           <section class="fp-section" aria-labelledby="fp-featured-title">
-            {/* The tabs are the visible heading; this keeps the outline h1 > h2 > h3 for screen readers. */}
-            <h2 class="sr-only" id="fp-featured-title">Featured recipes</h2>
-            <div class="fp-tabs" role="tablist" aria-label="Browse featured recipes">
-              <button class="fp-tab" type="button" role="tab" id="fp-tab-popular" aria-selected="true" aria-controls="fp-panel-popular" tabindex="0">Popular</button>
-              <button class="fp-tab" type="button" role="tab" id="fp-tab-fresh" aria-selected="false" aria-controls="fp-panel-fresh" tabindex="-1">New and updated</button>
-            </div>
-            <div class="fp-panels">
-              <div class="fp-tab-panel" id="fp-panel-popular" role="tabpanel" aria-labelledby="fp-tab-popular">
-                <div class="fp-carousel-shell">
-                  <div class="fp-carousel" id="fp-popular" role="list" tabindex="0" aria-label="Popular recipes">
-                    {popularNotebooks.map((notebook) => (
-                      <div class="fp-card-wrapper" role="listitem">
-                        <NotebookCard notebook={notebook} viewCount={notebook.viewCount} idPrefix="pop-" now={now} profiles={profiles} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
+            <h2 class={hasTabs ? "sr-only" : "fp-all-title fp-section-title text-primary"} id="fp-featured-title">
+              {hasTabs ? "Featured recipes" : featured[0].label}
+            </h2>
+            {hasTabs && (
+              <div class="fp-tabs" role="tablist" aria-label="Browse featured recipes">
+                {featured.map(({ id, label }, index) => (
+                  <button class="fp-tab" type="button" role="tab" id={`fp-tab-${id}`} aria-selected={index === 0}
+                    aria-controls={`fp-panel-${id}`} tabindex={index === 0 ? 0 : -1}>{label}</button>
+                ))}
               </div>
-              {/* With nothing to list, the tab says so where its carousel would be, and the panel takes focus instead. */}
-              <div class="fp-tab-panel" id="fp-panel-fresh" role="tabpanel" aria-labelledby="fp-tab-fresh" tabindex={freshNotebooks.length ? undefined : 0} data-inactive>
-                {freshNotebooks.length ? (
-                  <div class="fp-carousel-shell">
-                    <div class="fp-carousel" id="fp-fresh" role="list" tabindex="0" aria-label="New and updated recipes">
-                      {freshNotebooks.map((notebook) => (
-                        <div class="fp-card-wrapper" role="listitem">
-                          <NotebookCard notebook={notebook} idPrefix="fresh-" now={now} profiles={profiles} />
-                        </div>
-                      ))}
+            )}
+            <div class="fp-panels">
+              {featured.map(({ id, label, recipes }, index) => (
+                <div class="fp-tab-panel" id={`fp-panel-${id}`} role={hasTabs ? "tabpanel" : undefined}
+                  aria-labelledby={hasTabs ? `fp-tab-${id}` : undefined}
+                  tabindex={recipes.length ? undefined : 0} data-inactive={index !== 0 || undefined}>
+                  {recipes.length ? (
+                    <div class="fp-carousel-shell">
+                      <div class="fp-carousel" id={`fp-${id}`} role="list" tabindex="0"
+                        aria-label={id === "preview" ? "Recipes in this PR" : `${label} recipes`}>
+                        {recipes.map((notebook) => (
+                          <div class="fp-card-wrapper" role="listitem">
+                            <NotebookCard notebook={notebook} idPrefix={`${id}-`} now={now} profiles={profiles}
+                              viewCount={id === "popular" ? viewsBySlug.get(notebook.slug) : undefined} />
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <p class="fp-empty">No new or updated recipes in the last 30 days.</p>
-                )}
-              </div>
-            </div>
-          </section>
-        )
-      }
-      {/* One tab is not a choice, so without Popular, New and updated stands alone under a plain heading. */}
-      {
-        !showPopular && freshNotebooks.length > 0 && (
-          <section class="fp-section" aria-labelledby="fp-fresh-title">
-            <h2 class="fp-all-title fp-section-title text-primary" id="fp-fresh-title">New and updated</h2>
-            <div class="fp-panels">
-              <div class="fp-tab-panel">
-                <div class="fp-carousel-shell">
-                  <div class="fp-carousel" id="fp-fresh" role="list" tabindex="0" aria-label="New and updated recipes">
-                    {freshNotebooks.map((notebook) => (
-                      <div class="fp-card-wrapper" role="listitem">
-                        <NotebookCard notebook={notebook} idPrefix="fresh-" now={now} profiles={profiles} />
-                      </div>
-                    ))}
-                  </div>
+                  ) : (
+                    <p class="fp-empty">No new or updated recipes in the last 30 days.</p>
+                  )}
                 </div>
-              </div>
+              ))}
             </div>
           </section>
         )
@@ -244,7 +223,7 @@ const homeSchema = buildHomeSchema({
 
         <div class="notebooks-collection-container">
           <div class="notebooks-collection grid-view" id="notebooks-grid" data-view="grid">
-            {notebooks.map((notebook) => (
+            {catalog.map((notebook) => (
               <div
                 class="notebook-card-wrapper h-full"
                 data-date={notebook.latest}
@@ -1154,7 +1133,7 @@ jupyter notebook`}</code></pre>
     justify-content: flex-end;
   }
 
-  /* Both panels share one cell, so the taller sets the height and switching tabs never moves the catalog. */
+  /* Panels share one cell so switching tabs never moves the catalog. */
   .fp-panels {
     border-bottom: 1px solid var(--neutral-bg-4);
     display: grid;
@@ -1214,6 +1193,7 @@ jupyter notebook`}</code></pre>
     border: 1px solid var(--neutral-bg-4);
     border-radius: 0.5rem;
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
     max-width: 100%;
     padding: 2px;
@@ -1229,6 +1209,13 @@ jupyter notebook`}</code></pre>
     min-height: 2.5rem;
     padding: 0.5rem 0.75rem;
     white-space: nowrap;
+  }
+
+  @media (max-width: 37rem) {
+    .fp-tabs:has(#fp-tab-preview) .fp-tab {
+      font-size: 0.875rem;
+      padding-inline: 0.375rem;
+    }
   }
 
   .fp-tab:hover {
@@ -1534,6 +1521,8 @@ jupyter notebook`}</code></pre>
     if (!collection || !fieldButtons.length || !directionButton || collection.dataset.sortInitialized === "true") return;
 
     const recipeCollection = collection;
+    // Restore the build's newest-first order, including PR pins, after other sorts.
+    const defaultOrder = Array.from(collection.querySelectorAll<HTMLElement>(":scope > .notebook-card-wrapper"));
     const sortDirectionButton = directionButton;
     recipeCollection.dataset.sortInitialized = "true";
     let sortField: RecipeSortField = "date";
@@ -1568,24 +1557,21 @@ jupyter notebook`}</code></pre>
       if (srText) srText.textContent = `${fieldLabel} ${sortDirection === "desc" ? "descending" : "ascending"}`;
     }
 
+    function compareCards(a: HTMLElement, b: HTMLElement) {
+      const titleCompare = (a.dataset.title ?? "").localeCompare(b.dataset.title ?? "");
+      if (sortField === "views") {
+        const viewsCompare = sortDirection === "asc"
+          ? getViewsValue(a) - getViewsValue(b)
+          : getViewsValue(b) - getViewsValue(a);
+        return viewsCompare || getDateValue(b) - getDateValue(a) || titleCompare;
+      }
+      return getDateValue(a) - getDateValue(b) || titleCompare;
+    }
+
     function sortCards() {
-      const cards = Array.from(recipeCollection.querySelectorAll<HTMLElement>(":scope > .notebook-card-wrapper"));
-      const sortedCards = cards.sort((a, b) => {
-        const titleCompare = (a.dataset.title ?? "").localeCompare(b.dataset.title ?? "");
-
-        if (sortField === "views") {
-          const viewsCompare = sortDirection === "asc"
-            ? getViewsValue(a) - getViewsValue(b)
-            : getViewsValue(b) - getViewsValue(a);
-          return viewsCompare || getDateValue(b) - getDateValue(a) || titleCompare;
-        }
-
-        const dateCompare = sortDirection === "asc"
-          ? getDateValue(a) - getDateValue(b)
-          : getDateValue(b) - getDateValue(a);
-        return dateCompare || titleCompare;
-      });
-
+      const sortedCards = sortField === "date" && sortDirection === "desc"
+        ? defaultOrder
+        : [...defaultOrder].sort(compareCards);
       sortedCards.forEach((card) => recipeCollection.appendChild(card));
       updateSortControls();
       refitNotebookCards();
@@ -1605,7 +1591,7 @@ jupyter notebook`}</code></pre>
       trackEvent("RecipeSort", { field: sortField, direction: sortDirection });
     });
 
-    sortCards();
+    updateSortControls();
   }
 
   function initTagFilter() {
@@ -1797,8 +1783,7 @@ jupyter notebook`}</code></pre>
     }
   }
 
-  // Popular is selected on every load. Arrow keys, Home and End move between the tabs, and Tab moves into the selected
-  // carousel. Both panels share one grid cell, so switching never moves the catalog.
+  // Arrow keys, Home and End move between tabs. Tab moves into the selected carousel.
   function initDiscoveryTabs() {
     const tabs = [...document.querySelectorAll<HTMLButtonElement>(".fp-tabs [role='tab']")];
     if (!tabs.length || tabs[0].dataset.tabsInitialized === "true") return;

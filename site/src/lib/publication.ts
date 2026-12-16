@@ -3,7 +3,7 @@ import { parse } from "yaml";
 
 const launch = "2026-06-02";
 type Publication = { date: string; revision: number; updated?: string };
-type Entry = { slug: string; revision?: number };
+type Entry = { slug: string; date?: string; revision?: number };
 
 export function revisionOf(entry: Entry) {
   const revision = entry.revision === undefined ? 1 : entry.revision;
@@ -11,6 +11,18 @@ export function revisionOf(entry: Entry) {
     throw new Error(`${entry.slug}: revision must be a positive integer`);
   }
   return revision;
+}
+
+export function recipePublication(entry: Entry, published: Publication | undefined, isPrPreview: boolean) {
+  const revision = revisionOf(entry);
+  if (revision < (published?.revision ?? 1)) {
+    throw new Error(`${entry.slug}: do not remove or decrease a published revision`);
+  }
+  return {
+    date: entry.date ?? published?.date,
+    updated: published?.updated,
+    inPr: isPrPreview && (!published || revision > published.revision),
+  };
 }
 
 export function recordSnapshot(history: Map<string, Publication>, entries: Entry[], day: string) {

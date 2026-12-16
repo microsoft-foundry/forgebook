@@ -17,13 +17,17 @@ test.describe("Recipe freshness on the homepage", () => {
     const featured = page.getByRole("region", { name: "Featured recipes" });
     test.skip((await featured.count()) === 0, "Popular is not shown in this build");
 
+    const preview = featured.getByRole("tab", { name: "In this PR", exact: true });
     const popular = featured.getByRole("tab", { name: "Popular", exact: true });
     const fresh = featured.getByRole("tab", { name: "New and updated", exact: true });
-    await expect(featured.getByRole("tab")).toHaveCount(2);
-    await expect(popular).toHaveAttribute("aria-selected", "true");
-    await expect(popular).toHaveAttribute("tabindex", "0");
+    const hasPreview = await preview.isVisible();
+    const first = hasPreview ? preview : popular;
+    await expect(featured.getByRole("tab")).toHaveCount(hasPreview ? 3 : 2);
+    await expect(first).toHaveAttribute("aria-selected", "true");
+    await expect(first).toHaveAttribute("tabindex", "0");
     await expect(fresh).toHaveAttribute("tabindex", "-1");
     await expect(featured.getByRole("tabpanel")).toHaveCount(1);
+    if (hasPreview) await popular.click();
     await expect(featured.getByRole("tabpanel", { name: "Popular", exact: true })).toBeVisible();
     await expect(page.locator("#fp-panel-fresh")).toBeHidden();
 
@@ -54,10 +58,10 @@ test.describe("Recipe freshness on the homepage", () => {
     await fresh.focus();
     for (const [key, expected] of [
       ["ArrowLeft", popular],
-      ["ArrowLeft", fresh],
+      ["ArrowLeft", hasPreview ? preview : fresh],
       ["ArrowRight", popular],
       ["End", fresh],
-      ["Home", popular],
+      ["Home", first],
     ] as const) {
       await page.keyboard.press(key);
       await expect(expected).toBeFocused();
@@ -65,9 +69,32 @@ test.describe("Recipe freshness on the homepage", () => {
       await expect(featured.getByRole("tabpanel")).toHaveCount(1);
     }
     await page.keyboard.press("Tab");
-    await expect(page.locator("#fp-popular")).toBeFocused();
+    const selectedList = featured.getByRole("tabpanel").getByRole("list");
+    await expect(selectedList).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(page.locator("#fp-popular .notebook-card").first()).toBeFocused();
+    await expect(selectedList.getByRole("link").first()).toBeFocused();
+  });
+
+  test("PR recipes lead the default catalog, including after switching back from views", async ({ page }) => {
+    await page.goto(HOME);
+    const catalog = page.getByRole("region", { name: /All/ });
+    const cards = catalog.getByRole("link");
+    const preview = page.getByRole("list", { name: "Recipes in this PR" });
+    const hrefs = (links: typeof cards) => links.evaluateAll((items) => items.map((item) => item.getAttribute("href")));
+    if (!/\/preview\/pr-\d+\/$/.test(HOME)) {
+      await expect(preview).toHaveCount(0);
+      return;
+    }
+    const undated = await hrefs(cards.filter({ hasNot: page.locator("time") }));
+    if (!undated.length && !(await preview.count())) return;
+    await expect(preview).toBeVisible();
+    const pinned = await hrefs(preview.getByRole("link"));
+    expect(pinned.length).toBeGreaterThan(0);
+    expect(pinned.slice(0, undated.length)).toEqual(undated);
+    expect((await hrefs(cards)).slice(0, pinned.length)).toEqual(pinned);
+    await catalog.getByRole("button", { name: "Sort by views" }).click();
+    await catalog.getByRole("button", { name: "Sort by date" }).click();
+    expect((await hrefs(cards)).slice(0, pinned.length)).toEqual(pinned);
   });
 
   test("one legend explains the marks, pinned under the header on touch screens", async ({ page }) => {
