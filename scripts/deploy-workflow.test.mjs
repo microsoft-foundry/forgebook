@@ -9,8 +9,9 @@ const diagnostic = parse(readFileSync(new URL("../.github/workflows/validate-pop
 const job = workflow.jobs["build-and-deploy"];
 const login = job.steps.find((step) => step.uses?.startsWith("azure/login@"));
 const refresh = job.steps.find((step) => step.id === "refresh-popular");
+const freshness = job.steps.find((step) => step.run === "npx tsx check-popular-freshness.ts");
 
-test("Azure authentication is optional and only a successful login permits the query", () => {
+test("Azure authentication is optional, but deployments require a successful refresh or fresh fallback data", () => {
   assert.ok(login);
   assert.equal(login.id, "azure-login");
   assert.equal(login["continue-on-error"], true);
@@ -18,26 +19,35 @@ test("Azure authentication is optional and only a successful login permits the q
   assert.equal(refresh.if, "steps.azure-login.outcome == 'success'");
   assert.equal(refresh["continue-on-error"], true);
   assert.equal(refresh.run, "npx tsx fetch-popular.ts");
+  assert.ok(freshness);
+  assert.equal(freshness["continue-on-error"] ?? false, false);
   assert.ok(job.steps.indexOf(login) < job.steps.indexOf(refresh));
+  assert.ok(job.steps.indexOf(refresh) < job.steps.indexOf(freshness));
 });
 
 for (const [id, reason] of [["azure-login", "Azure login"], ["refresh-popular", "App Insights refresh"]]) {
-  test(`${reason} failure emits a fallback warning before building`, () => {
+  test(`${reason} failure emits a fallback warning before the freshness gate`, () => {
     const warning = job.steps.find((step) => step.if === `steps.${id}.outcome == 'failure'`);
     assert.ok(warning, "Use outcome, not conclusion: continue-on-error changes conclusion to success");
     assert.match(warning.run, /::warning::/);
     assert.ok(warning.run.includes(reason));
     assert.match(warning.run, /committed site\/src\/data\/popular\.json fallback/);
-    const build = job.steps.find((step) => step.run === "npm run build");
-    assert.ok(build);
+    assert.match(warning.run, /less than 48 hours old/);
     assert.ok(job.steps.indexOf(refresh) < job.steps.indexOf(warning));
-    assert.ok(job.steps.indexOf(warning) < job.steps.indexOf(build));
+    assert.ok(job.steps.indexOf(warning) < job.steps.indexOf(freshness));
     if (id === "azure-login") {
       assert.match(warning.run, /skipping the optional App Insights refresh/);
-      assert.match(warning.run, /remain stale/);
     }
   });
 }
+
+test("freshness is checked before the build and cannot be skipped on failure", () => {
+  const build = job.steps.find((step) => step.run === "npm run build");
+  assert.ok(freshness);
+  assert.ok(build);
+  assert.equal(freshness["continue-on-error"] ?? false, false);
+  assert.ok(job.steps.indexOf(freshness) < job.steps.indexOf(build));
+});
 
 test("only login and refresh may fail without blocking the normal Pages pipeline", () => {
   assert.equal(job.if, undefined);
