@@ -63,11 +63,15 @@ jobs:
 
       - name: Warn if Azure login failed
         if: steps.azure-login.outcome == 'failure'
-        run: echo "::warning::Azure login failed; skipping the optional App Insights refresh and building with the committed site/src/data/popular.json fallback. Popularity rankings and view counts will remain stale until Azure authentication is restored."
+        run: echo "::warning::Azure login failed; skipping the optional App Insights refresh. The committed site/src/data/popular.json fallback can only be deployed while its data is less than 48 hours old."
 
       - name: Warn if popular data refresh failed
         if: steps.refresh-popular.outcome == 'failure'
-        run: echo "::warning::App Insights refresh failed — building with the committed site/src/data/popular.json fallback."
+        run: echo "::warning::App Insights refresh failed. The committed site/src/data/popular.json fallback can only be deployed while its data is less than 48 hours old."
+
+      - name: Require fresh popular data before deploying
+        working-directory: ./scripts
+        run: npx tsx check-popular-freshness.ts
 
       - name: Build site
         working-directory: ./site
