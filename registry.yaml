@@ -356,3 +356,17 @@
     - mcp
     - code-interpreter
     - responses
+
+- slug: auto-ontology-foundry-iq-grounded-graph
+  path: notebooks/auto-ontology-foundry-iq-grounded-graph.ipynb
+  title: "Join documents to SQL with Auto Ontology and Foundry IQ"
+  description: "Turn an NVIDIA Auto Ontology export into a grounded Foundry IQ graph, then let an agent pass the row IDs it retrieves over MCP to SQL."
+  authors:
+    - github: farzad528
+  tags:
+    - iq
+    - retrieval
+    - grounding
+    - mcp
+    - azure-ai-search
+    - agents

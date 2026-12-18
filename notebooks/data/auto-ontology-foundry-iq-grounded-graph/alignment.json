@@ -1,0 +1,30 @@
+{
+  "wwi_source_revision": "10bfb9acfd356bbcbd673d4545c388b6767fc169",
+  "wwi_source": "https://github.com/NVIDIA/auto-ontology-eval/tree/10bfb9acfd356bbcbd673d4545c388b6767fc169/datasets/wideworldimporters/data",
+  "identity_contract": "urn:wwi:<lowercase schema.table>:<primary-key value>. Dataset primary keys and row keys are distinct from Auto Ontology semantic term IDs. Synthetic document-only IDs use urn:demo:, never WWI row IDs.",
+  "entities": [
+    {"class": "Customer", "table": "sales.customers", "key_column": "customerid", "key": "1", "label": "Tailspin Toys (Head Office)", "aliases": ["Tailspin", "Tailspin HQ"], "buying_group_key": "1"},
+    {"class": "Customer", "table": "sales.customers", "key_column": "customerid", "key": "2", "label": "Tailspin Toys (Sylvanite, MT)", "aliases": ["Tailspin Sylvanite"], "buying_group_key": "1"},
+    {"class": "Customer", "table": "sales.customers", "key_column": "customerid", "key": "401", "label": "Wingtip Toys (Head Office)", "aliases": ["Wingtip", "Wingtip HQ"], "buying_group_key": "2"},
+    {"class": "BuyingGroup", "table": "sales.buyinggroups", "key_column": "buyinggroupid", "key": "1", "label": "Tailspin Toys", "aliases": ["Tailspin buying group"]},
+    {"class": "BuyingGroup", "table": "sales.buyinggroups", "key_column": "buyinggroupid", "key": "2", "label": "Wingtip Toys", "aliases": ["Wingtip buying group"]},
+    {"class": "Supplier", "table": "purchasing.suppliers", "key_column": "supplierid", "key": "12", "label": "The Phone Company", "aliases": ["Phone Co", "TPC"]},
+    {"class": "Supplier", "table": "purchasing.suppliers", "key_column": "supplierid", "key": "2", "label": "Contoso, Ltd.", "aliases": ["Contoso"]},
+    {"class": "StockItem", "table": "warehouse.stockitems", "key_column": "stockitemid", "key": "4", "label": "USB food flash drive - sushi roll", "aliases": ["sushi USB", "sushi-roll drive"], "supplier_key": "12"},
+    {"class": "StockItem", "table": "warehouse.stockitems", "key_column": "stockitemid", "key": "5", "label": "USB food flash drive - hamburger", "aliases": ["burger USB"], "supplier_key": "12"},
+    {"class": "StockItem", "table": "warehouse.stockitems", "key_column": "stockitemid", "key": "7", "label": "USB food flash drive - pizza slice", "aliases": ["pizza USB"], "supplier_key": "12"}
+  ],
+  "document_classes": ["Policy", "Escalation"],
+  "document_entities": [
+    {"id": "urn:demo:escalation:ESC-TS-01", "class": "Escalation", "label": "ESC-TS-01"},
+    {"id": "urn:demo:escalation:ESC-WT-01", "class": "Escalation", "label": "ESC-WT-01"},
+    {"id": "urn:demo:policy:POL-2016-Q2", "class": "Policy", "label": "POL-2016-Q2"},
+    {"id": "urn:demo:policy:POL-DELIVERY", "class": "Policy", "label": "POL-DELIVERY"}
+  ],
+  "document_relationships": [
+    {"name": "raised_by", "domain": "Escalation", "range": "Customer"},
+    {"name": "concerns_item", "domain": "Escalation", "range": "StockItem"},
+    {"name": "governed_by", "domain": "Customer", "range": "Policy"},
+    {"name": "resolved_under", "domain": "Escalation", "range": "Policy"}
+  ]
+}
