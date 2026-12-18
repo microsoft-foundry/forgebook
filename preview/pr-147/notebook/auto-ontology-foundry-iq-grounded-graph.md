@@ -1,0 +1,432 @@
+Say you're asked: *"Which suppliers are behind the Tailspin and Wingtip delivery escalations, and how reliable are they?"* Answering it takes two kinds of data:
+
+- **What your documents say:** escalation emails, contracts and supplier notices name the customers, the products and the supplier.
+- **What your database records:** purchase orders and stock movements, keyed by customer, stock item and supplier IDs.
+
+Agents usually join the two by matching names, and names don't match. "Wingtip", "Wingtip HQ" and "Wingtip Toys (Head Office)" are one customer row; "Tailspin HQ" and "Tailspin Sylvanite" are two. This recipe makes both sides agree on one key:
+
+- **NVIDIA Auto Ontology** discovers the structured model, including tables, keys and joins, and exports it.
+- A small converter turns that export into a **Foundry IQ** extraction ontology and a **grounding** list of names, aliases and key strings mapped to row IDs.
+- **Foundry IQ** builds an entity graph from the documents under that ontology, and grounding stamps each database entity with the same row ID SQL uses. Document-only entities, such as escalations, get synthetic `urn:demo:` IDs instead.
+- An agent calls the knowledge base over **MCP**, gets cited answers plus row IDs, and passes the IDs, never names, to SQL.
+
+You also measure what grounding buys you. On names-only documents, the agent reaches SQL in 3 of 3 runs with grounding and 0 of 3 without.
+
+### What you'll learn
+
+- Convert an NVIDIA Auto Ontology export into a Foundry IQ extraction ontology and a grounding list that maps document names to SQL row IDs.
+- Build a Foundry IQ entity graph whose database entities carry those row IDs.
+- Configure a knowledge base that answers multi-hop graph questions over MCP.
+- Pass row IDs from Foundry IQ to ID-only SQL tools, and measure what grounding adds.
+
+**Who this is for:** teams with structured data modeled by NVIDIA Auto Ontology (or any semantic layer that exports keys and joins) who want agents to answer across documents and SQL.
+
+| | |
+|---|---|
+| **Last verified** | December 18, 2026: every code cell ran live against Azure AI Search Basic, with `foundry-iq-skills` 0.3.9 and API `2026-11-01-preview` |
+| **Difficulty** | Advanced |
+| **Time** | About 60 minutes for the Azure steps, including two graph builds of 5–12 minutes each. Generating the Auto Ontology export is extra and depends on your Docker and model setup. |
+| **Cost** | Three parts. Model tokens: each graph build plan estimated USD 0.06–0.33, and the plan shows its own estimate before you approve it; the knowledge base and agent calls bill to the same deployments ([Azure OpenAI pricing](https://azure.microsoft.com/pricing/details/cognitive-services/openai-service/)). Azure AI Search Basic bills hourly until you delete it ([Azure AI Search pricing](https://azure.microsoft.com/pricing/details/search/)). The two storage accounts hold 20 small documents and the graph cache, so their charge is small but separate. Auto Ontology's own model calls, made while generating the export, bill to the model provider you configure for it and aren't included here. |
+
+### How it works
+
+![NVIDIA Auto Ontology exports keys and joins; a converter produces a Foundry IQ extraction ontology and a grounding list; Foundry IQ extracts a document graph whose entities carry the SQL row IDs; an agent calls the knowledge base over MCP and passes the row IDs to SQL metrics.](media/auto-ontology-foundry-iq-grounded-graph/01-architecture.png)
+
+1. AO's export defines the classes and joins. The converter keeps only the classes documents talk about (Customer, BuyingGroup, Supplier, StockItem, Order, Invoice) and adds document-only classes (Escalation, Policy).
+2. The grounding list maps every name, alias and key string to `urn:wwi:<schema.table>:<key>`. Foundry IQ uses it during extraction, so a mention of "Wingtip" becomes node `urn:wwi:sales.customers:401`.
+3. The knowledge base answers with citations and graph rows that include those IDs. The agent's SQL tools accept only IDs.
+
+## Prerequisites
+
+- An Azure subscription where you can [create an Azure AI Search service](https://learn.microsoft.com/azure/search/search-create-service-portal) (Basic or higher was tested) and two storage accounts, or existing ones you can connect. Step 3 can also let the plugin create them.
+- A [Foundry resource](https://learn.microsoft.com/azure/foundry/tutorials/quickstart-create-foundry-resources) with a chat deployment (`gpt-5.4` was tested) and a `text-embedding-3-large` deployment. See [Deploy Foundry Models](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/deploy-foundry-models). This recipe was verified with the Search service, storage and both deployments in `westus3`; check [Region availability for Foundry Models sold by Azure](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability) before you pick another region.
+- Your signed-in user needs **Search Service Contributor** and **Search Index Data Contributor** on the Search service. The agent identity needs **Search Index Data Reader** at the Search **service** scope (a knowledge-base-scoped role doesn't authorize MCP) and **Cognitive Services OpenAI User** on the model resource. To grant the Search roles, see [Assign built-in roles](https://learn.microsoft.com/azure/search/search-security-rbac#assign-built-in-roles). The Search service's own system-assigned identity also needs roles on the model resource and both storage accounts; you don't assign those by hand. In step 3, `entity-graph-provision connect` checks them and returns one `needs_setup` plan that lists each missing role and scope, and `connect-apply` grants them after you approve it, so your user needs permission to create role assignments (for example, Owner or User Access Administrator) on those resources. For the model role, see [Role-based access control for Microsoft Foundry](https://learn.microsoft.com/azure/foundry/concepts/rbac-foundry), or run `az role assignment create --assignee <principal-id> --role "Cognitive Services OpenAI User" --scope <model-resource-id>` ([Assign Azure roles using Azure CLI](https://learn.microsoft.com/azure/role-based-access-control/role-assignments-cli)).
+
+> **Why there's no API-key quick start.** Every call in this recipe uses Microsoft Entra ID. The Foundry IQ plugin's connect step blocks a Search service that only accepts keys, and the graph build has Search call your models and storage through its managed identity, so the role assignments above are needed whichever way you authenticate. The knowledge base MCP endpoint also takes an Entra bearer token from the agent. A key path would add a second setup without removing any.
+- [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/set-up/install-copilot-cli) with the `foundry-iq-skills` plugin (v0.3.9 tested): `copilot plugin marketplace add microsoft/azure-skills`, then `copilot plugin install foundry-iq-skills@azure-skills`.
+- Python 3.10 or later and the Azure CLI, signed in with `az login`.
+- A Bash shell for the plugin commands in steps 3 and 7. On Windows, run them in [WSL](https://learn.microsoft.com/windows/wsl/install) or GitHub Codespaces. Steps 1 and Clean up also show PowerShell.
+
+> **Platform note.** The plugin runtime ships for Linux x64/arm64, Windows x64 and macOS arm64. On Windows on Arm, run the recipe in GitHub Codespaces or another Linux environment.
+
+> **Search service choice.** The plugin's default path creates a Search service for you. To use a service you already have (this recipe was verified on Basic), bind it with `entity-graph-provision connect`. Both paths produce the same build arguments.
+
+From the repository root, install the tested Python packages:
+
+```bash
+python -m pip install -r notebooks/data/auto-ontology-foundry-iq-grounded-graph/requirements.txt
+```
+
+### Generate the Auto Ontology export
+
+Auto Ontology builds its model from the WWI sample that ships with NVIDIA's [`auto-ontology-eval`](https://github.com/NVIDIA/auto-ontology-eval) repository. You need [uv](https://docs.astral.sh/uv/), Docker and a model API key for Auto Ontology (see that repository's *Models* section).
+
+1. Start Auto Ontology and its Postgres: in an [`auto-ontology`](https://github.com/NVIDIA/auto-ontology) checkout, run `cp .env.example .env && docker compose up -d --build`, then sign in at `http://localhost:3000`.
+2. Ingest and compile WWI without running the benchmark:
+
+   ```bash
+   git clone https://github.com/NVIDIA/auto-ontology-eval.git && cd auto-ontology-eval
+   uv sync && cp .env.example .env   # set DEFAULT_MODELS_API_KEY and point CONNECTION_STRINGS at .../wideworldimporters
+   uv run python scripts/seed/seed_wwi.py --database-name wideworldimporters --drop
+   uv run python main.py --database-name wideworldimporters --skip-eval
+   ```
+
+3. In Auto Ontology, open **Settings > Import / Export**, export the `wideworldimporters` model as **Apache Ossie** YAML, and save it in your Forgebook clone (not the `auto-ontology-eval` checkout) as `<forgebook-clone>/notebooks/data/auto-ontology-foundry-iq-grounded-graph/ossie-export.yaml`. The file is git-ignored.
+
+Step 2 validates it: the converter stops if a table, key or join that `alignment.json` needs is missing.
+
+### The example data
+
+- `ossie-export.yaml`: your NVIDIA Auto Ontology export of the public Wide World Importers (WWI) database. The recipe doesn't ship one; generate it as shown next.
+- `alignment.json`: the ten WWI rows the documents talk about, with their aliases, plus four coded document-only entities such as `ESC-TS-01`.
+- `corpus-names/`: 20 short synthetic documents (contracts, escalations, product cards, a supplier notice) that mention entities **by name only**, the way real documents do.
+- The SQL tables come from NVIDIA's public [`auto-ontology-eval`](https://github.com/NVIDIA/auto-ontology-eval) repository at a pinned revision. Step 6 downloads them.
+- `measured-results.json`: the results this recipe quotes, with service names and endpoints removed.
+
+## 1. Configure your environment
+
+You need four values. Find each one in the portal or with the Azure CLI:
+
+| Variable | Portal | Azure CLI |
+|---|---|---|
+| `AZURE_SEARCH_ENDPOINT` | Azure portal > your search service > **Overview** > **Url** | `az search service list -g <resource-group> --query "[].name" -o tsv`, then use `https://<name>.search.windows.net` |
+| `AZURE_OPENAI_ENDPOINT` | Azure portal > your Foundry or Azure OpenAI resource > **Resource Management** > **Keys and Endpoint** | `az cognitiveservices account show -n <resource> -g <resource-group> --query properties.endpoint -o tsv` |
+| `AZURE_OPENAI_DEPLOYMENT` | Foundry portal > your project's model deployments | `az cognitiveservices account deployment list -n <resource> -g <resource-group> --query "[].name" -o tsv` |
+| `FIQ_PLUGIN_KB` | Optional. Step 3's `publish` prints the knowledge base name; you can paste it in step 4 instead | See step 3 |
+
+Set them in the shell that launches Jupyter. All calls use Microsoft Entra ID, so there are no keys to copy.
+
+```bash
+export AZURE_SEARCH_ENDPOINT='https://<search>.search.windows.net'
+export AZURE_OPENAI_ENDPOINT='https://<resource>.openai.azure.com'
+export AZURE_OPENAI_DEPLOYMENT='<chat-deployment>'
+export FIQ_AGENT_KB='wwi-agent-kb'
+```
+
+In PowerShell, use `$env:AZURE_SEARCH_ENDPOINT = 'https://<search>.search.windows.net'`, and so on for each variable.
+
+```python
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+for name in ("AZURE_SEARCH_ENDPOINT", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_DEPLOYMENT"):
+    if not os.environ.get(name, "").strip():
+        raise RuntimeError(f"Set {name} in the shell that launches Jupyter, then restart the kernel.")
+
+SEARCH = os.environ["AZURE_SEARCH_ENDPOINT"].rstrip("/")
+AOAI = os.environ["AZURE_OPENAI_ENDPOINT"].rstrip("/")
+DEPLOYMENT = os.environ["AZURE_OPENAI_DEPLOYMENT"]
+PLUGIN_KB = os.environ.get("FIQ_PLUGIN_KB", "")
+AGENT_KB = os.environ.get("FIQ_AGENT_KB", "wwi-agent-kb")
+
+SLUG = "auto-ontology-foundry-iq-grounded-graph"
+candidates = [Path("data") / SLUG, Path("notebooks") / "data" / SLUG]
+DATA_DIR = next((p.resolve() for p in candidates if (p / "ossie_to_owl.py").is_file()), None)
+if DATA_DIR is None:
+    raise RuntimeError("Start Jupyter from the repository root or the notebooks folder.")
+sys.path.insert(0, str(DATA_DIR / "tools"))
+print("Data folder:", Path(os.path.relpath(DATA_DIR)).as_posix())
+```
+
+## 2. Convert the Auto Ontology export
+
+- **When:** your structured model already lives in Auto Ontology (or another layer that exports tables, keys and joins), and documents mention the same business entities.
+- **What:** `ossie_to_owl.py` writes an extraction ontology from the export and a grounding list from `alignment.json`. The ontology tells Foundry IQ which entity types and relationships to extract; the grounding list tells it which row each name means.
+- **How to adapt:** point it at your export and list the rows your documents mention in `alignment.json` (see *Adapt the recipe*).
+
+The converter validates the export and the alignment before it writes anything. It refuses to guess: dangling joins, ambiguous aliases or a key column that isn't the table's primary key all stop the conversion. `--check` validates and prints counts only.
+
+```python
+def run(*args):
+    result = subprocess.run([sys.executable, *map(str, args)], cwd=DATA_DIR, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(result.stderr or result.stdout)
+    return result.stdout
+
+if not (DATA_DIR / "ossie-export.yaml").is_file():
+    raise RuntimeError("Generate ossie-export.yaml first; see Generate the Auto Ontology export.")
+summary = json.loads(run("ossie_to_owl.py", "ossie-export.yaml", "--output-dir", "ontology",
+                         "--grounding-csv", "grounding/wwi-entities.csv"))
+print({k: summary[k] for k in ("source_model", "class_count", "object_property_count",
+                               "row_identity_count", "grounding_row_count", "grounding_name_count")})
+```
+
+The extraction ontology keeps 8 classes and 12 relationships: AO's joins between the classes documents mention, plus four document relationships (`raised_by`, `concerns_item`, `governed_by`, `resolved_under`). The grounding list carries every name the documents might use, including key strings such as `CustomerID 401`:
+
+```python
+import csv
+
+with open(DATA_DIR / "grounding" / "wwi-entities.csv", encoding="utf-8") as handle:
+    for row in list(csv.DictReader(handle))[:6]:
+        print(f"{row['id']:<40} {row['type']:<11} {row['name']}  |  {row['aliases']}")
+```
+
+> **Design choices from measurement.**
+>
+> - Key-string aliases removed every "CustomerID 1"-style duplicate node: 6 before, 0 after.
+> - Document entities are named by code only. A descriptive alias such as "Wingtip delivery complaint" was fuzzy-matched to an unrelated mention and created a false edge.
+
+## 3. Build the grounded graph
+
+- **When:** documents name entities that your database identifies by key.
+- **What:** grounding binds every extracted mention to a row ID at extraction time, so "Wingtip" and "Wingtip HQ" become one node, `urn:wwi:sales.customers:401`.
+- **How to adapt:** pass a different grounding list, or omit `--grounding-index` to build the ungrounded comparison in step 7.
+
+Every write step prints a plan and a cost estimate, and waits for you to approve that exact plan ID. Run these from the repository root in Bash (WSL or Codespaces on Windows).
+
+**Install the runtimes and connect your resources.** This recipe was verified with an existing Basic Search service, two `StorageV2` accounts (documents and cache) and the model resource from the prerequisites. `discover` prints the `--embedding-*`, `--chat-*` and `--kb-*` flags for the deployments you pick. Find the names to pass to `connect` in the Azure portal (**Resource groups** > your group lists the search service and both storage accounts) or with the Azure CLI:
+
+```bash
+az search service list --query "[].{name:name, resourceGroup:resourceGroup}" -o table
+az storage account list -g <rg> --query "[].{name:name, kind:kind}" -o table   # two StorageV2 accounts: documents and cache
+```
+
+To let the plugin create new resources instead, ask Copilot CLI to "plan new Azure resources for Entity Graph"; both paths end with the same `build_args_file`.
+
+```bash
+BOOT="$HOME/.copilot/installed-plugins/azure-skills/foundry-iq-skills/graph/runtime/bootstrap.py"
+fiq() { python -I "$BOOT" run "$@"; }
+for runtime in entity grounding ontology; do python -I "$BOOT" setup "$runtime"; done
+
+TENANT=$(az account show --query tenantId -o tsv); SUB=$(az account show --query id -o tsv)
+fiq entity entity-graph-provision discover --tenant-id "$TENANT" --subscription-id "$SUB"
+fiq entity entity-graph-provision connect --tenant-id "$TENANT" --subscription-id "$SUB" \
+  --resource-group <rg> --search-name <search> --storage-name <storage> --cache-storage-name <cache-storage> \
+  --storage-container wwi-corpus --use-system-identity <flags printed by discover> --json
+# If connect returns needs_setup, approve its card, then rerun with connect-apply and the same flags
+# plus --plan-id <id> --confirm-writes. A ready result prints build_args_file.
+BUILD_ARGS='<build_args_file from connect>'
+```
+
+**Build the graph.**
+
+```bash
+DATA="$PWD/notebooks/data/auto-ontology-foundry-iq-grounded-graph"
+GROUNDING_INDEX='wwi-grounding-1'   # use a new name for every build
+
+# 1. Check the ontology that step 2 wrote. Expect "ok".
+fiq ontology ontology-consume check "$DATA/ontology/wwi-extraction.jsonld" --json
+
+# 2. Inventory the documents.
+mkdir -p "$DATA/results/grounded"
+fiq entity entity-graph-build inventory --source-kind local_path \
+  --source-reference "$DATA/corpus-names" --json > "$DATA/results/grounded/manifest.json"
+
+# 3. Plan the build. The plan prints a plan ID and the graph name (ends in -entity-<hash>).
+PLAN_FLAGS=(--build-args "$BUILD_ARGS" --source-kind local_path --source-reference "$DATA/corpus-names"
+  --source-manifest "$DATA/results/grounded/manifest.json" --build-journal "$DATA/results/grounded/build-journal.json"
+  --ontology inline_jsonld --ontology-path "$DATA/ontology/wwi-extraction.jsonld"
+  --grounding-index "$GROUNDING_INDEX" --source-description "Synthetic WWI contracts, escalations and supplier notices")
+fiq entity entity-graph-build plan "${PLAN_FLAGS[@]}" --json
+GRAPH_NAME='<graph name from the plan>'; BUILD_PLAN_ID='<plan ID from the plan>'
+
+# 4. Load the grounding list for that graph. Approve the plan ID it prints.
+fiq grounding grounding-build plan --build-args "$BUILD_ARGS" --file "$DATA/grounding/wwi-entities.csv" \
+  --format csv --index "$GROUNDING_INDEX" --graph-name "$GRAPH_NAME"
+fiq grounding grounding-build apply --build-args "$BUILD_ARGS" --plan-id '<grounding plan ID>'
+
+# 5. Build, verify and publish the graph.
+fiq entity entity-graph-build apply "${PLAN_FLAGS[@]}" --plan-id "$BUILD_PLAN_ID" --confirm-writes --wait
+fiq entity entity-graph-build verify "${PLAN_FLAGS[@]}" --confirm-writes
+fiq entity entity-graph-build publish "${PLAN_FLAGS[@]}"
+```
+
+`publish` prints the knowledge base it created, named `…-kb-<hash>`. Paste that name into `PLUGIN_KB` in the first line of step 4's code cell.
+
+## 4. Give agents a knowledge base that can do multi-hop
+
+- **When:** agents call the knowledge base over MCP and ask questions that cross more than one relationship.
+- **What:** a sibling knowledge base over the same graph that stores the retrieval settings MCP callers can't pass per request.
+- **How to adapt:** `tools/agent_kb.py` takes `--effort`, `--max-runtime` and `--graph-instructions`.
+
+The plugin publishes its knowledge base with low reasoning effort. On an earlier build of the same documents, a single retrieval call to that knowledge base failed the multi-hop question in every run: 0 of 2 through the retrieve API and 0 of 3 over MCP. It matched "Wingtip HQ" by exact name and missed the Wingtip branch, and the hydrated graph results overflowed the output budget. An agent that keeps calling can recover (2 of 2 runs still reached SQL), but each extra call costs time and tokens.
+
+MCP callers can't pass per-request settings, so store the fix on a sibling knowledge base over the same graph:
+
+- medium reasoning effort
+- a 120-second runtime
+- retrieval instructions that tell the planner to search per entity and to filter on IDs when it has them
+
+With these settings, the knowledge base passed 12 of 12 retrieval runs across four question types, and every answer used graph results.
+
+```python
+PLUGIN_KB = PLUGIN_KB or ""  # or paste the knowledge base name that publish printed in step 3
+if not PLUGIN_KB:
+    raise RuntimeError("Set PLUGIN_KB above to the knowledge base step 3 published.")
+print(run("tools/agent_kb.py", "--endpoint", SEARCH, "--source-kb", PLUGIN_KB, "--name", AGENT_KB,
+          "--effort", "medium", "--graph-instructions", "--max-runtime", "120").splitlines()[-1])
+```
+
+## 5. Call the knowledge base over MCP
+
+The endpoint is `https://<search>.search.windows.net/knowledgebases/<kb>/mcp?api-version=2026-11-01-preview`, with one tool, `knowledge_base_retrieve(query_variants)`. `2026-11-01-preview` is a preview REST API version; see [Call the MCP endpoint](https://learn.microsoft.com/azure/search/agentic-retrieval-how-to-retrieve#call-the-mcp-endpoint). The client sends an Entra bearer token for `https://search.azure.com/.default`.
+
+```python
+import re
+from mcp_agent import open_kb, split_mcp_text
+
+client, tools = await open_kb(SEARCH, AGENT_KB)
+try:
+    print("Tools:", [t["name"] for t in tools])
+    text = await client.retrieve("Which suppliers supply the stock items involved in delivery escalations "
+                                 "from Tailspin HQ and Wingtip HQ?")
+finally:
+    await client.__aexit__(None, None, None)
+
+answer, references = split_mcp_text(text)
+print(answer)
+graph_refs = [r for r in references if str(r.get("uri", "")).startswith("mcp://graphsearch/")]
+print(f"{len(references)} references, {len(graph_refs)} from the entity graph")
+print("Row IDs in the response:", sorted(set(re.findall(r"urn:wwi:[a-z_.]+:\d+", text))))
+
+assert graph_refs, "No entity-graph references. Use the agent knowledge base from step 4."
+assert "urn:wwi:purchasing.suppliers:12" in text, "The supplier row ID is missing. Check that step 3 used --grounding-index."
+```
+
+The graph rows carry `urn:wwi:purchasing.suppliers:12` and `urn:wwi:warehouse.stockitems:4` and `:5`, the same keys the SQL tables use.
+
+## 6. Chain the row IDs into SQL
+
+Download the public WWI tables at the pinned revision, then run the agent. It has three tools: `kb_retrieve` (the MCP endpoint), `supplier_on_time_rate` and `stock_item_activity`. The SQL tools accept `urn:wwi` IDs only, so the agent must get IDs from Foundry IQ; the system prompt tells it never to guess one. The agent loop calls the [Azure OpenAI chat completions API](https://learn.microsoft.com/rest/api/microsoft-foundry/azureopenai/chat?view=rest-microsoft-foundry-2025-04-01-preview) at version `2025-04-01-preview` with tool calling.
+
+```python
+from argparse import Namespace
+from mcp_agent import run_agent
+
+print(run("tools/fetch_wwi.py"))
+result = await run_agent(Namespace(endpoint=SEARCH, kb=AGENT_KB, aoai=AOAI, aoai_api_version="2025-04-01-preview",
+                                   deployment=DEPLOYMENT, question=None, max_turns=8))
+for step in result["trace"]:
+    print(step["tool"], json.dumps(step["arguments"])[:120])
+print("\nChecks:", result["checks"])
+print("\n" + result["answer"])
+
+assert all(result["checks"].values()), f"Failed checks: {result['checks']}"
+```
+
+Each check is `True` when the agent called the knowledge base first, called both SQL tools with the right row IDs, and named and cited the supplier. The output above is from a live run on December 18, 2026, against the grounded names-only graph; endpoints are redacted. The same chain passed 3 of 3 runs in the measured results.
+
+The agent names The Phone Company as the supplier for both escalated items, then reports 5 of 5 purchase orders on time (`supplier_on_time_rate`; all five are 2013 orders in the WWI sample, too few to judge reliability in general) and 330 and 276 units issued in Q2 2016 (`stock_item_activity`), with a document citation for each escalation.
+
+## 7. Measure what grounding adds
+
+Build the same documents a second time without grounding. Keep the corpus, ontology, models and knowledge-base settings; change only the grounding:
+
+```bash
+mkdir -p "$DATA/results/ungrounded"
+fiq entity entity-graph-build inventory --source-kind local_path \
+  --source-reference "$DATA/corpus-names" --json > "$DATA/results/ungrounded/manifest.json"
+PLAIN_FLAGS=(--build-args "$BUILD_ARGS" --source-kind local_path --source-reference "$DATA/corpus-names"
+  --source-manifest "$DATA/results/ungrounded/manifest.json" --build-journal "$DATA/results/ungrounded/build-journal.json"
+  --ontology inline_jsonld --ontology-path "$DATA/ontology/wwi-extraction.jsonld"
+  --source-description "Synthetic WWI contracts, escalations and supplier notices")
+fiq entity entity-graph-build plan "${PLAIN_FLAGS[@]}" --json        # no --grounding-index
+fiq entity entity-graph-build apply "${PLAIN_FLAGS[@]}" --plan-id '<plan ID>' --confirm-writes --wait
+fiq entity entity-graph-build verify "${PLAIN_FLAGS[@]}" --confirm-writes
+fiq entity entity-graph-build publish "${PLAIN_FLAGS[@]}"
+
+cd "$DATA"
+python tools/agent_kb.py --endpoint "$AZURE_SEARCH_ENDPOINT" --source-kb '<KB from publish>' --name wwi-agent-kb-plain \
+  --effort medium --graph-instructions --max-runtime 120
+for kb in "$FIQ_AGENT_KB" wwi-agent-kb-plain; do
+  python tools/kb_matrix.py --endpoint "$AZURE_SEARCH_ENDPOINT" --kb "$kb" --configs kb-defaults --id-variant --repeats 3 --out "results/matrix-$kb"
+  python tools/mcp_agent.py agent --endpoint "$AZURE_SEARCH_ENDPOINT" --kb "$kb" --aoai "$AZURE_OPENAI_ENDPOINT" --repeats 3 --out "results/agent-$kb.json"
+done
+```
+
+`tools/graph_stats.py` counts grounded nodes and edges for each graph.
+
+| Without grounding | With grounding |
+|---|---|
+| ![Entity graph built without grounding: 19 entities and 23 relationships, with duplicate nodes such as Wingtip, Wingtip HQ and Wingtip Toys (Head Office).](media/auto-ontology-foundry-iq-grounded-graph/02-graph-without-grounding.png) | ![Entity graph built with grounding: 13 entities and 14 relationships, every entity marked as grounded.](media/auto-ontology-foundry-iq-grounded-graph/03-graph-with-grounding.png) |
+
+The measured results:
+
+| Same questions, names-only documents | Without grounding | With grounding |
+|---|---|---|
+| Graph nodes for the same facts | 19 (duplicates) | 13 |
+| Grounded nodes (SQL row IDs for database entities, `urn:demo:` IDs for escalations and policies) | 0 | 13 of 13 |
+| Relationships with both ends grounded | 0 of 23 | 14 of 14 |
+| KB answers that return the correct row ID | 0 of 9 | 6 of 9 |
+| Agent reaches SQL by row ID | **0 of 3** | **3 of 3** |
+
+Both graphs answer the document-only questions (9 of 9). Without grounding, the agent names the supplier from the text and then stops, because it has no ID to pass to SQL. The next cell reads the saved results from the verified run.
+
+```python
+results = json.loads((DATA_DIR / "measured-results.json").read_text(encoding="utf-8"))
+comparison = results["grounding_comparison_names_only"]
+for side in ("without_grounding", "with_grounding"):
+    graph = comparison[side]["graph"]
+    print(f"{side:<18} nodes={graph['entities']:<3} grounded={graph['entities_grounded_total']:<3} "
+          f"edges grounded={graph['edges_fully_grounded']}/{graph['relationships']:<3} "
+          f"agent reaches SQL={comparison[side]['agent_reaches_sql_by_row_id']}")
+```
+
+## Adapt the recipe
+
+| To change | Update |
+|---|---|
+| Your own database | Export it with NVIDIA Auto Ontology, then list the rows your documents mention in `alignment.json`: `class`, `table`, `key_column`, `key`, `label`, `aliases`. |
+| Document-only concepts | `document_classes` and `document_entities` in `alignment.json`. Use `urn:demo:<kind>:<code>` IDs and name entities by their code. |
+| How documents write keys | `key_labels` in `alignment.json` (default `<Class>ID`). Turn key aliases off with `--no-key-aliases`. |
+| SQL metrics | `tools/wwi_metrics.py`. Keep the tools ID-only so agents can't join by name. |
+| Knowledge base behavior | `tools/agent_kb.py` (`--effort`, `--max-runtime`, `--graph-instructions`). |
+
+## Troubleshooting
+
+| Problem | Check |
+|---|---|
+| "graph_search result was dropped because it did not fit within the configured retrieval output limits" | The request hydrates documents into graph results and overflows `maxOutputSize`. Query the agent knowledge base without document hydration, or raise the output budget. |
+| Multi-hop answer covers only one customer | Use the agent knowledge base (medium effort and graph instructions). At low effort the planner matches full names exactly. |
+| "graphSearch timed out … during planning" | Raise `retrieveDefaults.maxRuntimeInSeconds` on the knowledge base, and use medium effort. |
+| MCP returns 401 or 403 | The caller needs Search Index Data Reader at the Search **service** scope, and the token audience must be `https://search.azure.com`. |
+| Entities such as "CustomerID 1" appear as separate ungrounded nodes | Rebuild with key-string aliases (the default). Grounding applies at extraction time, so a new grounding list needs a new build. |
+| `grounding-build apply` refuses the index | The plugin won't overwrite an index another plan created. Use a new index name, or `grounding-build align` to re-stamp the graph name. |
+| An unrelated mention is grounded to the wrong entity | Remove descriptive aliases from `alignment.json`; keep names, real aliases and codes. |
+
+## Before production
+
+> **Important:** This walkthrough uses synthetic documents over public WWI rows.
+>
+> - **Grounding decides joins.** A wrong alias creates a wrong edge that looks authoritative. Review `alignment.json` like code, and keep aliases specific.
+> - **Search runs as the agent's identity.** The agent can retrieve any document that identity can read in the knowledge base. Use separate knowledge bases or document-level access control for different audiences.
+> - **The SQL tools here are examples, not certified metrics.** Route metric questions to your governed semantic layer, and keep its inputs ID-only.
+> - **Approval.** The tools are read-only, so the agent calls them without approval. Require approval for any tool that changes data.
+
+## Clean up
+
+Delete the agent knowledge base you created:
+
+```bash
+az rest --method delete --resource https://search.azure.com --url "$AZURE_SEARCH_ENDPOINT/knowledgebases/$FIQ_AGENT_KB?api-version=2026-11-01-preview"
+```
+
+In PowerShell, use `"$env:AZURE_SEARCH_ENDPOINT/knowledgebases/$env:FIQ_AGENT_KB?api-version=2026-11-01-preview"` as the URL.
+
+The plugin never deletes. Each build and grounding step prints the exact delete command for what it created. Delete the knowledge sources, indexes and grounding indexes from both builds, then the Search service and storage accounts if you created them for this recipe.
+
+## What you built
+
+- **An ontology and grounding list from Auto Ontology.** `ossie_to_owl.py` turned the export into an 8-class extraction ontology and a grounding list that maps names, aliases and key strings to `urn:wwi` row IDs.
+- **A grounded entity graph.** Every node in the names-only build is grounded, 13 of 13, and so are both ends of 14 of 14 relationships. Database entities carry the row ID SQL uses; escalations and policies carry synthetic `urn:demo:` IDs.
+- **A knowledge base built for multi-hop over MCP.** Medium effort, a longer runtime and graph-aware instructions took a single retrieval call from failing the multi-hop question to 12 of 12 passing runs.
+- **An agent that joins documents to SQL by ID.** With grounding, it reached the SQL tools in 3 of 3 runs; without grounding, in 0 of 3.
+
+The reusable pieces are `ossie_to_owl.py`, the `alignment.json` format, `tools/agent_kb.py` and the ID-only tool pattern in `tools/wwi_metrics.py`.
+
+## Next steps
+
+- **Compare ontologies.** Build the same documents with the plugin's default `schema_org` ontology and grounding, and compare node types and multi-hop accuracy against the Auto Ontology build. This recipe doesn't measure that comparison.
+- **Connect a Foundry agent.** Add the knowledge base as an MCP tool on a Foundry agent with `require_approval: never` and the project identity's Search Index Data Reader role.
+- **Govern the metrics.** Replace the example SQL with your semantic layer's certified metrics, keyed by the same row IDs.
+
+## References
+
+- [Foundry IQ knowledge bases](https://learn.microsoft.com/azure/search/agentic-retrieval-overview)
+- [Knowledge base MCP endpoint](https://learn.microsoft.com/azure/search/agentic-retrieval-how-to-mcp)
+- [Connect Foundry IQ to an agent](https://learn.microsoft.com/azure/foundry/agents/how-to/foundry-iq-connect)
+- [NVIDIA Auto Ontology evaluation data (WWI)](https://github.com/NVIDIA/auto-ontology-eval)
+- [Wide World Importers sample database](https://learn.microsoft.com/sql/samples/wide-world-importers-what-is)
