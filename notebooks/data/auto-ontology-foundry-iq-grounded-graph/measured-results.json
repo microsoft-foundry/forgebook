@@ -287,10 +287,66 @@
       "urn:wwi:warehouse.stockitems:4": 330,
       "urn:wwi:warehouse.stockitems:5": 276
     },
-    "independent_check": "Warehouse.StockItems.SupplierID = 12 for items 4, 5 and 7 matches the graph edges"
+    "independent_check": "Warehouse.StockItems.SupplierID = 12 for items 4, 5 and 7 matches the graph edges",
+    "caveat": "On-time purchase orders are 2013 orders; units issued are Q2 2016. Not evidence of current reliability."
   },
   "ontology_comparison": {
     "status": "not measured",
     "note": "The Auto Ontology ontology has not been compared against the plugin's default schema.org ontology."
+  },
+  "p0_comparison": {
+    "date": "2026-12-19",
+    "corpus": "corpus-names (20 names-only documents)",
+    "knowledge_base_settings": "medium reasoning effort, 120-second runtime; graph instructions for graph configurations",
+    "questions": "3 document questions x 3 runs; multi-hop by name and by ID x 3 runs; 3 agent runs",
+    "configurations": {
+      "hybrid_no_graph": {
+        "document_questions_pass": "9/9",
+        "multi_hop_pass": "6/6",
+        "graph_backed": "0/12",
+        "correct_row_id_names": "0/6",
+        "agent_reaches_sql": "0/3"
+      },
+      "auto_ontology_ontology_no_grounding": {
+        "document_questions_pass": "9/9",
+        "multi_hop_pass": "6/6",
+        "graph_backed": "12/12",
+        "correct_row_id_names": "0/6",
+        "agent_reaches_sql": "0/3"
+      },
+      "auto_ontology_ontology_with_grounding": {
+        "document_questions_pass": "9/9",
+        "multi_hop_pass": "6/6",
+        "graph_backed": "11/12",
+        "correct_row_id_names": "5/6",
+        "agent_reaches_sql": "3/3"
+      }
+    },
+    "not_measured": [
+      "default schema_org ontology with grounding"
+    ]
+  },
+  "ontology_effort": {
+    "classes_required": 6,
+    "classes_from_auto_ontology": 4,
+    "relationships_required": 6,
+    "relationships_from_auto_ontology": 2,
+    "extra_classes_from_auto_ontology": [
+      "Order",
+      "Invoice"
+    ],
+    "extra_joins_from_auto_ontology": 6,
+    "manual_alignment": {
+      "database_rows": 10,
+      "aliases": 14,
+      "document_classes": 2,
+      "document_entities": 4,
+      "document_relationships": 4
+    },
+    "measured_corrections": [
+      "key-string aliases",
+      "document entities named by code only"
+    ],
+    "authoring_time": "conversion runs in under a second; writing alignment.json was not timed"
   }
 }

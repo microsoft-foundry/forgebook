@@ -302,6 +302,15 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(kb["agent_reaches_sql_v3"]["plugin_default_kb"], "2/2")
         self.assertIn("12 of 12", self.markdown)
 
+    def test_quoted_p0_comparison_matches_saved_results(self):
+        configs = self.results["p0_comparison"]["configurations"]
+        self.assertEqual([c["agent_reaches_sql"] for c in configs.values()], ["0/3", "0/3", "3/3"])
+        self.assertEqual({c["document_questions_pass"] for c in configs.values()}, {"9/9"})
+        self.assertEqual([c["correct_row_id_names"] for c in configs.values()], ["0/6", "0/6", "5/6"])
+        self.assertIn("| Agent reaches SQL by row ID | **0 of 3** | **0 of 3** | **3 of 3** |", self.markdown)
+        effort = self.results["ontology_effort"]["manual_alignment"]
+        self.assertIn(f"{effort['database_rows']} database rows with {effort['aliases']} aliases", self.markdown)
+
     def test_notebook_follows_forgebook_conventions(self):
         self.assertFalse(next(iter(self.cells.values())).lstrip().startswith("# "))
         for path in re.findall(r"\]\((media/[^)]+)\)", self.markdown):
