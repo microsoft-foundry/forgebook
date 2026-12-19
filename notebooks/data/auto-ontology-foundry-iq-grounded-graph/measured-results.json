@@ -307,6 +307,13 @@
         "correct_row_id_names": "0/6",
         "agent_reaches_sql": "0/3"
       },
+      "default_schema_org_ontology_with_grounding": {
+        "document_questions_pass": "9/9",
+        "multi_hop_pass": "4/6",
+        "graph_backed": "8/12",
+        "correct_row_id_names": "3/6",
+        "agent_reaches_sql": "0/3"
+      },
       "auto_ontology_ontology_no_grounding": {
         "document_questions_pass": "9/9",
         "multi_hop_pass": "6/6",
@@ -322,9 +329,23 @@
         "agent_reaches_sql": "3/3"
       }
     },
-    "not_measured": [
-      "default schema_org ontology with grounding"
-    ]
+    "not_measured": [],
+    "default_schema_org_notes": {
+      "graph": {
+        "entities": 15,
+        "entities_grounded": 11,
+        "distinct_wwi_rows_grounded": 8,
+        "relationships": 14,
+        "edges_fully_grounded": 8,
+        "entity_types": [
+          "CreativeWork",
+          "Organization",
+          "Place",
+          "Product"
+        ]
+      },
+      "agent": "called supplier_on_time_rate with supplier 12 in 3/3 runs; never called stock_item_activity with items 4 and 5"
+    }
   },
   "ontology_effort": {
     "classes_required": 6,
@@ -348,5 +369,35 @@
       "document entities named by code only"
     ],
     "authoring_time": "conversion runs in under a second; writing alignment.json was not timed"
+  },
+  "topic_graph": {
+    "date": "2026-12-19",
+    "corpus": "92 passages: corpus-names (20) plus corpus-inbox (72 synthetic notes, six themes)",
+    "topics": 7,
+    "naming_calls": 7,
+    "topic_shares": {
+      "Tailspin HQ rebate and delivery (escalation slice)": 0.2,
+      "Co-marketing campaigns": 0.14,
+      "Supplier onboarding verification holds": 0.14,
+      "Pricing updates": 0.13,
+      "Damaged shipments and returns": 0.13,
+      "Delivery issues": 0.13,
+      "Duplicate billing and credit notes": 0.13
+    },
+    "vector_top10_6_questions": {
+      "none": {
+        "avg_themes_of_7": 2.67,
+        "escalation_slice_present": "4/6"
+      },
+      "balanced": {
+        "avg_themes_of_7": 6.17,
+        "escalation_slice_present": "6/6"
+      },
+      "diverse_0.5": {
+        "avg_themes_of_7": 6.67,
+        "escalation_slice_present": "6/6"
+      }
+    },
+    "knowledge_base_minimal_effort": "none and diverse returned the same top 10 documents (avg 2.5 of 7 themes)"
   }
 }

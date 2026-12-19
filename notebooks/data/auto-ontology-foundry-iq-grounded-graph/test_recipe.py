@@ -240,6 +240,15 @@ class CorpusTests(unittest.TestCase):
                 self.assertNotRegex(text, r"urn:(wwi|demo):")
                 self.assertNotRegex(text, r"\b(CustomerID|StockItemID|SupplierID|BuyingGroupID) \d+")
 
+    def test_inbox_documents_are_synthetic_and_separate_from_the_slice(self):
+        inbox = sorted((HERE / "corpus-inbox").glob("*.md"))
+        self.assertEqual(len(inbox), 72)
+        for path in inbox:
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(document=path.name):
+                self.assertTrue(text.startswith("SYNTHETIC DEMO DOCUMENT"))
+                self.assertNotRegex(text, r"(?i)tailspin|wingtip|phone company|ESC-")
+
     def test_alias_fixture_keeps_branch_and_buying_group_distinct(self):
         alignment = json.loads((HERE / "alignment.json").read_text(encoding="utf-8"))
         aliases = {
@@ -251,6 +260,43 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(aliases["Customer", "tailspin sylvanite"], ("sales.customers", "2"))
         self.assertEqual(aliases["BuyingGroup", "tailspin toys"], ("sales.buyinggroups", "1"))
         self.assertNotIn(("Customer", "tailspin toys"), aliases)
+
+
+class TopicCoverageTests(unittest.TestCase):
+    """tools/topic_coverage.py maps staged blobs back to files and counts themes per mode, offline."""
+
+    def test_counts_themes_per_mode(self):
+        import sys, types
+        from unittest import mock
+        stub_cred = types.SimpleNamespace(bearer=lambda scope: "token")
+        stubs = {"httpx": types.ModuleType("httpx"), "auth": types.ModuleType("auth")}
+        stubs["auth"].credential = lambda: stub_cred
+        results = {"none": ["a", "b"], "balanced": ["a", "c", "d"], "diverse": ["c", "d", "e"]}
+        names = {"a": "05-tailspin-escalation.md", "b": "delivery-01.md", "c": "quality-02.md",
+                 "d": "invoicing-03.md", "e": "pricing-04.md"}
+
+        def post(url, headers, json, timeout):
+            mode = json["vectorQueries"][0]["topicGraph"]["kind"]
+            value = [{"blob_url": f"https://x/c/{b}.md"} for b in results[mode]]
+            return types.SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"value": value})
+
+        stubs["httpx"].post = post
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, stubs):
+            sys.path.insert(0, str(HERE / "tools"))
+            try:
+                sys.modules.pop("topic_coverage", None)
+                import topic_coverage
+            finally:
+                sys.path.pop(0)
+            descriptor = Path(tmp) / "d.json"
+            descriptor.write_text(json.dumps({"source_provenance": {"staged": {
+                f"https://x/c/{k}.md": {"original_uri": f"file:///corpus/{v}"} for k, v in names.items()}}}))
+            out = Path(tmp) / "out.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                topic_coverage.main(["--endpoint", "https://s", "--index", "i", "--descriptor", str(descriptor), "--out", str(out)])
+            summary = json.loads(out.read_text())["summary"]
+        self.assertEqual(summary["none"], {"avg_themes_of_7": 2.0, "escalation_slice_present": "6/6"})
+        self.assertEqual(summary["diverse"], {"avg_themes_of_7": 3.0, "escalation_slice_present": "0/6"})
 
 
 class RecipeTests(unittest.TestCase):
@@ -304,10 +350,13 @@ class RecipeTests(unittest.TestCase):
 
     def test_quoted_p0_comparison_matches_saved_results(self):
         configs = self.results["p0_comparison"]["configurations"]
-        self.assertEqual([c["agent_reaches_sql"] for c in configs.values()], ["0/3", "0/3", "3/3"])
+        self.assertEqual([c["agent_reaches_sql"] for c in configs.values()], ["0/3", "0/3", "0/3", "3/3"])
         self.assertEqual({c["document_questions_pass"] for c in configs.values()}, {"9/9"})
-        self.assertEqual([c["correct_row_id_names"] for c in configs.values()], ["0/6", "0/6", "5/6"])
-        self.assertIn("| Agent reaches SQL by row ID | **0 of 3** | **0 of 3** | **3 of 3** |", self.markdown)
+        self.assertEqual([c["correct_row_id_names"] for c in configs.values()], ["0/6", "3/6", "0/6", "5/6"])
+        self.assertIn("| Agent reaches SQL by row ID | **0 of 3** | **0 of 3** | **0 of 3** | **3 of 3** |", self.markdown)
+        topics = self.results["topic_graph"]
+        self.assertEqual(topics["topics"], 7)
+        self.assertIn("| Themes covered, out of 7 (average) | 2.7 | 6.2 | 6.7 |", self.markdown)
         effort = self.results["ontology_effort"]["manual_alignment"]
         self.assertIn(f"{effort['database_rows']} database rows with {effort['aliases']} aliases", self.markdown)
 
@@ -322,7 +371,7 @@ class RecipeTests(unittest.TestCase):
         pattern = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
                              r"|subscriptions/|fsunavala|[a-z0-9-]+\.search\.windows\.net", re.I)
         files = [NOTEBOOK_PATH, HERE / "measured-results.json", HERE / "alignment.json",
-                 HERE / "facts-manifest.json", *CORPUS.glob("*.md"), *(HERE / "tools").glob("*.py")]
+                 HERE / "facts-manifest.json", *CORPUS.glob("*.md"), *(HERE / "corpus-inbox").glob("*.md"), *(HERE / "tools").glob("*.py")]
         for path in files:
             text = path.read_text(encoding="utf-8").replace("<search>.search.windows.net", "")
             text = text.replace("<svc>.search.windows.net", "")
