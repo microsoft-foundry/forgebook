@@ -1,0 +1,20 @@
+{
+  "version": "0.3.0.dev0",
+  "name": "wwi_alignment_draft",
+  "description": "Hand-authored WWI schema draft, NOT an Auto Ontology export or certified semantic model.",
+  "datasets": [
+    {"name": "customer", "source": "wideworldimporters.sales.customers", "primary_key": ["customerid"], "fields": [{"name": "customerid"}, {"name": "customername"}, {"name": "buyinggroupid"}]},
+    {"name": "buying_group", "source": "wideworldimporters.sales.buyinggroups", "primary_key": ["buyinggroupid"], "fields": [{"name": "buyinggroupid"}, {"name": "buyinggroupname"}]},
+    {"name": "supplier", "source": "wideworldimporters.purchasing.suppliers", "primary_key": ["supplierid"], "fields": [{"name": "supplierid"}, {"name": "suppliername"}]},
+    {"name": "stock_item", "source": "wideworldimporters.warehouse.stockitems", "primary_key": ["stockitemid"], "fields": [{"name": "stockitemid"}, {"name": "stockitemname"}, {"name": "supplierid"}]},
+    {"name": "order", "source": "wideworldimporters.sales.orders", "primary_key": ["orderid"], "fields": [{"name": "orderid"}, {"name": "customerid"}]},
+    {"name": "invoice", "source": "wideworldimporters.sales.invoices", "primary_key": ["invoiceid"], "fields": [{"name": "invoiceid"}, {"name": "customerid"}, {"name": "orderid"}]}
+  ],
+  "relationships": [
+    {"name": "belongs_to_buying_group", "from": "customer", "to": "buying_group", "from_columns": ["buyinggroupid"], "to_columns": ["buyinggroupid"]},
+    {"name": "supplied_by", "from": "stock_item", "to": "supplier", "from_columns": ["supplierid"], "to_columns": ["supplierid"]},
+    {"name": "ordered_by", "from": "order", "to": "customer", "from_columns": ["customerid"], "to_columns": ["customerid"]},
+    {"name": "invoiced_to", "from": "invoice", "to": "customer", "from_columns": ["customerid"], "to_columns": ["customerid"]},
+    {"name": "bills_order", "from": "invoice", "to": "order", "from_columns": ["orderid"], "to_columns": ["orderid"]}
+  ]
+}
