@@ -9,7 +9,7 @@ The recipe follows the VP's question through four chapters:
 3. **Quantify:** pass those row IDs from the knowledge base to ID-only SQL tools.
 4. **Decide:** compose a cited answer, and state what the evidence can't show.
 
-**Grounding is the part that makes it work.** On names-only documents, plain hybrid retrieval, an ungrounded graph and a grounded graph all answered the document questions (9 of 9). Only the grounded graph returned the row IDs SQL needs, so only that agent reached SQL by ID: 3 of 3 runs, against 0 of 3 for the other two.
+**Grounding is the part that makes it work.** On names-only documents, plain hybrid retrieval, an ungrounded graph and a grounded graph all answered the document questions (9 of 9). Only grounded graphs returned row IDs, and only the grounded graph built under the Auto Ontology ontology let the agent finish the trip to SQL: 3 of 3 runs, against 0 of 3 for every other configuration, including the default ontology with the same grounding.
 
 ### What you'll learn
 
@@ -108,6 +108,7 @@ Step 1 validates it: the converter stops if a table, key or join that `alignment
 - `alignment.json`: the ten WWI rows the documents talk about, with their aliases, plus four coded document-only entities such as `ESC-TS-01`.
 - `corpus-names/`: 20 short synthetic documents (contracts, escalations, product cards, a supplier notice) that mention entities **by name only**, the way real documents do.
 - The SQL tables come from NVIDIA's public [`auto-ontology-eval`](https://github.com/NVIDIA/auto-ontology-eval) repository at a pinned revision. Step 5 downloads them.
+- `corpus-inbox/`: 72 synthetic background notes across six themes, used only for the topic graph in Chapter 1.
 - `measured-results.json`: the results this recipe quotes, with service names and endpoints removed.
 
 ## Configure your environment
@@ -160,11 +161,34 @@ print("Data folder:", Path(os.path.relpath(DATA_DIR)).as_posix())
 
 ## Chapter 1: Discover
 
-The VP's question is open-ended. Before you can trace a supplier issue, you need to know which documents it's about. In a large document estate, a Foundry IQ topic graph groups passages into themes, such as delivery escalations, invoicing disputes or product quality, so an agent can find the delivery-escalation theme and then drill into it. See [Knowledge graph features overview](https://learn.microsoft.com/azure/search/knowledge-graph-features-overview) and [Configure topic graph retrieval](https://learn.microsoft.com/azure/search/agentic-knowledge-source-how-to-topic-graph).
+The VP's question is open-ended. Before you trace a supplier issue, you need to know which part of the document estate it's about. A Foundry IQ topic graph groups passages into labeled themes, so an agent can see the landscape and then drill into one theme. See [Knowledge graph features overview](https://learn.microsoft.com/azure/search/knowledge-graph-features-overview) and [Diversify vector query results with a topic graph](https://learn.microsoft.com/azure/search/vector-search-how-to-topic-graph).
 
-This recipe starts after discovery. Its 20 synthetic documents are the delivery-escalation slice: contracts, escalations, resolutions, supplier notices and product cards for two customers and one supplier. A topic graph over 20 passages would produce a single theme, so the recipe doesn't build one; measuring discovery on a larger corpus is listed under *Next steps*.
+To make discovery meaningful, the recipe adds an operations inbox: `corpus-inbox/` holds 72 synthetic notes across six background themes, alongside the 20 escalation-slice documents. The plugin's topic graph build over all 92 passages took about 2 minutes and 7 naming calls. To reproduce it, see *Optional: reproduce the topic graph from Chapter 1* after Step 2.
 
-Two questions from this slice carry the rest of the recipe:
+| Topic the graph found | Share of passages |
+|---|---|
+| **Tailspin HQ rebate and delivery** (the escalation slice) | 20% |
+| Co-marketing campaigns | 14% |
+| Supplier onboarding verification holds | 14% |
+| Pricing updates | 13% |
+| Damaged shipments and returns | 13% |
+| Delivery issues | 13% |
+| Duplicate billing and credit notes | 13% |
+
+Without being told, the topic graph recovered all six background themes and put the 20 escalation documents into their own topic. That topic is where the VP's question leads.
+
+**Does topic sampling change what retrieval returns?** The same 6 broad questions ran as top-10 vector queries on the content index, once without topic sampling and once with each topic mode:
+
+| Top 10 results, 6 discovery questions | No topic sampling | `balanced` | `diverse` (factor 0.5) |
+|---|---|---|---|
+| Themes covered, out of 7 (average) | 2.7 | 6.2 | 6.7 |
+| Questions where the escalation slice appears | 4 of 6 | 6 of 6 | 6 of 6 |
+
+Topic sampling spreads a small result budget across the themes, so the escalation slice isn't crowded out. Two limits to note:
+- **The knowledge base path showed no difference.** Through a knowledge base at minimal reasoning effort, `none` and `diverse` returned the same top 10, so the effect above is measured at the Search vector-query level.
+- **This is a measurement, not an evaluation.** Six questions on 92 synthetic passages measure coverage, not answer quality.
+
+Two questions from the escalation slice carry the rest of the recipe:
 
 - **Connect:** *Which suppliers supply the stock items involved in delivery escalations from Tailspin HQ and Wingtip HQ?*
 - **Quantify:** *How reliable is that supplier, and how much of those items moved?*
@@ -277,6 +301,50 @@ fiq entity entity-graph-build publish "${PLAN_FLAGS[@]}"
 ```
 
 `publish` prints the knowledge base it created, named `…-kb-<hash>`. Paste that name into `PLUGIN_KB` in the first line of Step 3's code cell.
+
+### Optional: reproduce the topic graph from Chapter 1
+
+These commands reuse the `fiq` helper, `DATA` and `BUILD_ARGS` from Step 2. They index all 92 passages, build the topic graph and measure coverage:
+
+```bash
+mkdir -p "$DATA/results/inbox" && cp "$DATA"/corpus-names/*.md "$DATA"/corpus-inbox/*.md "$DATA/results/inbox/"
+fiq entity entity-graph-build inventory --source-kind local_path --source-reference "$DATA/results/inbox" --json > "$DATA/results/inbox-manifest.json"
+
+# 1. Chunk and embed only (no graph extraction): --ontology deferred.
+INBOX=(--build-args "$BUILD_ARGS" --source-kind local_path --source-reference "$DATA/results/inbox"
+  --source-manifest "$DATA/results/inbox-manifest.json" --build-journal "$DATA/results/inbox-journal.json"
+  --ontology deferred --source-description "Synthetic WWI operations inbox")
+fiq entity entity-graph-build plan "${INBOX[@]}" --json          # prints the plan ID
+fiq entity entity-graph-build apply "${INBOX[@]}" --plan-id '<plan ID>' --confirm-writes --wait
+fiq entity entity-graph-build verify "${INBOX[@]}" --confirm-writes
+fiq entity entity-graph-build publish "${INBOX[@]}"              # prints the content index, ...-entity-<hash>-index
+CONTENT_INDEX='<content index from publish>'
+
+# 2. Build topics over that index. verify prints the generation ID and topic index.
+TG=(--state-dir "$DATA/results/topics" --build-args "$BUILD_ARGS" --source-index "$CONTENT_INDEX" --dataset wwi-inbox
+  --key-field uid --text-field snippet --source-field blob_url --vector-field snippet_vector)
+fiq topicgraph topic-graph-build "${TG[@]}" --json plan --model-endpoint "$AZURE_OPENAI_ENDPOINT" \
+  --model-deployment "$AZURE_OPENAI_DEPLOYMENT" --model-name gpt-5.4
+fiq topicgraph topic-graph-build --state-dir "$DATA/results/topics" apply --plan-id '<topic plan ID>' --confirm-writes
+fiq topicgraph topic-graph-build --state-dir "$DATA/results/topics" --json verify
+
+# 3. Link the content index's vector field to the topic index (Search-level retrieval).
+fiq topicgraph topic-graph-build --state-dir "$DATA/results/topics" --json plan-retrieval \
+  --generation-id '<generation ID>' --topic-diversity off
+fiq topicgraph topic-graph-build --state-dir "$DATA/results/topics" --json configure-retrieval --plan-id '<retrieval plan ID>' --confirm-writes
+fiq topicgraph topic-graph-build --state-dir "$DATA/results/topics" --json verify-retrieval --plan-id '<retrieval plan ID>'
+```
+
+To measure coverage, run `tools/topic_coverage.py`. It sends six broad questions as top-10 vector queries on the content index, once with `"topicGraph": {"kind": "none"}`, once with `balanced` and once with `diverse` at diversity factor 0.5 (see [Diversify vector query results with a topic graph](https://learn.microsoft.com/azure/search/vector-search-how-to-topic-graph)), and counts the themes in each result set:
+
+```bash
+python tools/topic_coverage.py --endpoint "$AZURE_SEARCH_ENDPOINT" --index "$CONTENT_INDEX" \
+  --descriptor "$HOME/.entity/descriptors/<content graph name>.json" --out results/topic-coverage.json
+```
+
+The questions range from *"What are the main operational problems customers raised in Q2 2016?"* to the VP's own *"Are customer delivery escalations isolated incidents or part of a broader pattern?"*; the full list is in the script.
+
+Each write step shows a card and waits for approval.
 
 ### Step 3. Give agents a knowledge base that can do multi-hop
 
@@ -397,15 +465,15 @@ done
 |---|---|
 | ![Entity graph built without grounding: 19 entities and 23 relationships, with duplicate nodes such as Wingtip, Wingtip HQ and Wingtip Toys (Head Office).](media/auto-ontology-foundry-iq-grounded-graph/03-graph-without-grounding.png) | ![Entity graph built with grounding: 13 entities and 14 relationships, every entity marked as grounded.](media/auto-ontology-foundry-iq-grounded-graph/04-graph-with-grounding.png) |
 
-The same question set ran against three configurations of the same 20 names-only documents. Each used a knowledge base with medium reasoning effort and a 120-second runtime: 3 document questions × 3 runs, the multi-hop question by name and by ID × 3 runs, and 3 agent runs.
+The same question set ran against four configurations of the same 20 names-only documents. Each used a knowledge base with medium reasoning effort and a 120-second runtime: 3 document questions × 3 runs, the multi-hop question by name and by ID × 3 runs, and 3 agent runs.
 
-| Same questions, names-only documents | (a) Hybrid retrieval, no graph | (c) Auto Ontology ontology, no grounding | (d) Auto Ontology ontology + grounding |
-|---|---|---|---|
-| Document questions answered | 9 of 9 | 9 of 9 | 9 of 9 |
-| Multi-hop question answered | 6 of 6 | 6 of 6 | 6 of 6 |
-| Answers backed by graph results | 0 of 12 | 12 of 12 | 11 of 12 |
-| Answers that return the correct row ID | 0 of 6 | 0 of 6 | 5 of 6 |
-| Agent reaches SQL by row ID | **0 of 3** | **0 of 3** | **3 of 3** |
+| Same questions, names-only documents | (a) Hybrid retrieval, no graph | (b) Default `schema_org` ontology + grounding | (c) Auto Ontology ontology, no grounding | (d) Auto Ontology ontology + grounding |
+|---|---|---|---|---|
+| Document questions answered | 9 of 9 | 9 of 9 | 9 of 9 | 9 of 9 |
+| Multi-hop question answered | 6 of 6 | 4 of 6 | 6 of 6 | 6 of 6 |
+| Answers backed by graph results | 0 of 12 | 8 of 12 | 12 of 12 | 11 of 12 |
+| Answers that return the correct row ID | 0 of 6 | 3 of 6 | 0 of 6 | 5 of 6 |
+| Agent reaches SQL by row ID | **0 of 3** | **0 of 3** | **0 of 3** | **3 of 3** |
 
 | Graph built from the same documents | Without grounding | With grounding |
 |---|---|---|
@@ -413,7 +481,10 @@ The same question set ran against three configurations of the same 20 names-only
 | Grounded nodes (SQL row IDs for database entities, `urn:demo:` IDs for escalations and policies) | 0 | 13 of 13 |
 | Relationships with both ends grounded | 0 of 23 | 14 of 14 |
 
-**What the numbers say.** Every configuration found the right answer in the documents; on a corpus this small, retrieval alone is enough to read them. The difference is what the agent can do next. Hybrid retrieval and the ungrounded graph name The Phone Company from the text, then stop: there's no ID to pass to SQL, and the SQL tools refuse names. The ontology made the graph's types and relationships match the business model (12 of 12 answers used graph rows), but only grounding attached the row IDs.
+**What the numbers say.** Every configuration found the right answer in the documents; on a corpus this small, retrieval alone is enough to read them. The difference is what the agent can do next.
+- **(a) and (c):** hybrid retrieval and the ungrounded graph name The Phone Company from the text, then stop. There's no ID to pass to SQL, and the SQL tools refuse names.
+- **(b):** grounding still resolved 8 of the 10 database rows under the default ontology, so the agent got the supplier's ID and called the reliability metric in every run. But `schema_org` folded customers, suppliers and buying groups into `Organization` and escalations into `CreativeWork`, with no typed escalation-to-item relationship. The agent never got the stock-item IDs, so it couldn't report the units moved.
+- **(d):** the Auto Ontology ontology supplied the business types and relationships (escalation → stock item → supplier), and grounding attached the row IDs. Only the two together completed the chain.
 
 **Ontology effort.** The questions need 6 classes and 6 relationships. The Auto Ontology export supplied 4 of the classes (Customer, BuyingGroup, Supplier, StockItem) and 2 of the relationships (stock item to supplier, customer to buying group), plus Order, Invoice and 6 more joins the questions don't use. The 2 document-only classes and 4 document relationships were added by hand in `alignment.json`. It took two corrections, both measured: key-string aliases such as `CustomerID 401`, and naming document entities by code only. The conversion itself runs in under a second; writing `alignment.json` wasn't timed.
 
@@ -422,7 +493,7 @@ The next cell reads the saved results from the verified runs.
 ```python
 results = json.loads((DATA_DIR / "measured-results.json").read_text(encoding="utf-8"))
 for name, row in results["p0_comparison"]["configurations"].items():
-    print(f"{name:<40} documents={row['document_questions_pass']:<5} row IDs={row['correct_row_id_names']:<4} "
+    print(f"{name:<44} documents={row['document_questions_pass']:<5} row IDs={row['correct_row_id_names']:<4} "
           f"agent reaches SQL={row['agent_reaches_sql']}")
 ```
 
@@ -505,7 +576,7 @@ Each item maps to one of the objectives at the top.
 - **Semantic alignment and identity resolution, kept separate.** `ossie_to_owl.py` turned the Auto Ontology export into an 8-class extraction ontology, and `alignment.json` into a grounding list that maps names, aliases and key strings to `urn:wwi` row IDs.
 - **A grounded entity graph.** Every node in the names-only build is grounded, 13 of 13, and so are both ends of 14 of 14 relationships. Database entities carry the row ID SQL uses; escalations and policies carry synthetic `urn:demo:` IDs.
 - **A knowledge base built for multi-hop over MCP.** Medium effort, a longer runtime and graph-aware instructions took a single retrieval call from failing the multi-hop question to 12 of 12 passing runs.
-- **An agent that joins documents to SQL by ID, and a measurement of why.** Hybrid retrieval, an ungrounded graph and a grounded graph all answered the document questions, but only grounding let the agent reach SQL: 3 of 3 runs, against 0 of 3.
+- **An agent that joins documents to SQL by ID, and a measurement of why.** All four configurations answered the document questions, but only the Auto Ontology ontology plus grounding let the agent reach SQL: 3 of 3 runs, against 0 of 3. A topic graph over a larger inbox found the escalation slice as its own theme.
 
 The reusable pieces are `ossie_to_owl.py`, the `alignment.json` format, `tools/agent_kb.py` and the ID-only tool pattern in `tools/wwi_metrics.py`.
 
@@ -519,9 +590,8 @@ The reusable pieces are `ossie_to_owl.py`, the `alignment.json` format, `tools/a
 
 **Next experiments**
 
-- **Default ontology with grounding.** Build the same documents with the plugin's default `schema_org` ontology and the same grounding list, to see what the Auto Ontology ontology adds beyond grounding. This recipe doesn't measure that comparison.
 - **Hand-authored ontology.** Compare authoring time and results against an ontology written by hand.
-- **Topic graph discovery.** Build a topic graph over a larger document estate and compare theme coverage and evidence diversity with plain vector retrieval.
+- **Topic graph at scale.** Repeat the discovery measurement on a real document estate, evaluate answer quality as well as theme coverage, and test topic sampling through the knowledge base at higher reasoning effort.
 - **Auto Ontology MCP against ID-only SQL.** Run single-key, multi-key, unknown-key and ambiguous-key questions through both, require identical metrics, and inspect every SQL statement Auto Ontology runs.
 
 **Production**

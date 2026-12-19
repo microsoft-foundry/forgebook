@@ -24,7 +24,7 @@
 <li><strong>Quantify:</strong> pass those row IDs from the knowledge base to ID-only SQL tools.</li>
 <li><strong>Decide:</strong> compose a cited answer, and state what the evidence can't show.</li>
 </ol>
-<p><strong>Grounding is the part that makes it work.</strong> On names-only documents, plain hybrid retrieval, an ungrounded graph and a grounded graph all answered the document questions (9 of 9). Only the grounded graph returned the row IDs SQL needs, so only that agent reached SQL by ID: 3 of 3 runs, against 0 of 3 for the other two.</p>
+<p><strong>Grounding is the part that makes it work.</strong> On names-only documents, plain hybrid retrieval, an ungrounded graph and a grounded graph all answered the document questions (9 of 9). Only grounded graphs returned row IDs, and only the grounded graph built under the Auto Ontology ontology let the agent finish the trip to SQL: 3 of 3 runs, against 0 of 3 for every other configuration, including the default ontology with the same grounding.</p>
 <h3>What you'll learn</h3>
 <ul>
 <li>Convert an NVIDIA Auto Ontology export into a Foundry IQ extraction ontology, and separate what the ontology does (semantic alignment) from what grounding does (identity resolution).</li>
@@ -180,6 +180,7 @@ uv run python main.py --database-name wideworldimporters --skip-eval
 <li><code>alignment.json</code>: the ten WWI rows the documents talk about, with their aliases, plus four coded document-only entities such as <code>ESC-TS-01</code>.</li>
 <li><code>corpus-names/</code>: 20 short synthetic documents (contracts, escalations, product cards, a supplier notice) that mention entities <strong>by name only</strong>, the way real documents do.</li>
 <li>The SQL tables come from NVIDIA's public <a href="https://github.com/NVIDIA/auto-ontology-eval"><code>auto-ontology-eval</code></a> repository at a pinned revision. Step 5 downloads them.</li>
+<li><code>corpus-inbox/</code>: 72 synthetic background notes across six themes, used only for the topic graph in Chapter 1.</li>
 <li><code>measured-results.json</code>: the results this recipe quotes, with service names and endpoints removed.</li>
 </ul>
 </div><div class="nb-cell nb-markdown-cell"><h2>Configure your environment</h2>
@@ -244,9 +245,74 @@ DATA_DIR <span class="token operator">=</span> <span class="token builtin">next<
 sys<span class="token punctuation">.</span>path<span class="token punctuation">.</span>insert<span class="token punctuation">(</span><span class="token number">0</span><span class="token punctuation">,</span> <span class="token builtin">str</span><span class="token punctuation">(</span>DATA_DIR <span class="token operator">/</span> <span class="token string">"tools"</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
 <span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string">"Data folder:"</span><span class="token punctuation">,</span> Path<span class="token punctuation">(</span>os<span class="token punctuation">.</span>path<span class="token punctuation">.</span>relpath<span class="token punctuation">(</span>DATA_DIR<span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">.</span>as_posix<span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span></code></pre></div><div class="nb-output" data-prompt-number="1"><pre class="language-python">Data folder<span class="token punctuation">:</span> data<span class="token operator">/</span>auto<span class="token operator">-</span>ontology<span class="token operator">-</span>foundry<span class="token operator">-</span>iq<span class="token operator">-</span>grounded<span class="token operator">-</span>graph
 </pre></div></div><div class="nb-cell nb-markdown-cell"><h2>Chapter 1: Discover</h2>
-<p>The VP's question is open-ended. Before you can trace a supplier issue, you need to know which documents it's about. In a large document estate, a Foundry IQ topic graph groups passages into themes, such as delivery escalations, invoicing disputes or product quality, so an agent can find the delivery-escalation theme and then drill into it. See <a href="https://learn.microsoft.com/azure/search/knowledge-graph-features-overview">Knowledge graph features overview</a> and <a href="https://learn.microsoft.com/azure/search/agentic-knowledge-source-how-to-topic-graph">Configure topic graph retrieval</a>.</p>
-<p>This recipe starts after discovery. Its 20 synthetic documents are the delivery-escalation slice: contracts, escalations, resolutions, supplier notices and product cards for two customers and one supplier. A topic graph over 20 passages would produce a single theme, so the recipe doesn't build one; measuring discovery on a larger corpus is listed under <em>Next steps</em>.</p>
-<p>Two questions from this slice carry the rest of the recipe:</p>
+<p>The VP's question is open-ended. Before you trace a supplier issue, you need to know which part of the document estate it's about. A Foundry IQ topic graph groups passages into labeled themes, so an agent can see the landscape and then drill into one theme. See <a href="https://learn.microsoft.com/azure/search/knowledge-graph-features-overview">Knowledge graph features overview</a> and <a href="https://learn.microsoft.com/azure/search/vector-search-how-to-topic-graph">Diversify vector query results with a topic graph</a>.</p>
+<p>To make discovery meaningful, the recipe adds an operations inbox: <code>corpus-inbox/</code> holds 72 synthetic notes across six background themes, alongside the 20 escalation-slice documents. The plugin's topic graph build over all 92 passages took about 2 minutes and 7 naming calls. To reproduce it, see <em>Optional: reproduce the topic graph from Chapter 1</em> after Step 2.</p>
+<div class="notebook-table" data-scroll-label="Table: Topic the graph found, Share of passages"><table>
+<thead>
+<tr>
+<th>Topic the graph found</th>
+<th>Share of passages</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Tailspin HQ rebate and delivery</strong> (the escalation slice)</td>
+<td>20%</td>
+</tr>
+<tr>
+<td>Co-marketing campaigns</td>
+<td>14%</td>
+</tr>
+<tr>
+<td>Supplier onboarding verification holds</td>
+<td>14%</td>
+</tr>
+<tr>
+<td>Pricing updates</td>
+<td>13%</td>
+</tr>
+<tr>
+<td>Damaged shipments and returns</td>
+<td>13%</td>
+</tr>
+<tr>
+<td>Delivery issues</td>
+<td>13%</td>
+</tr>
+<tr>
+<td>Duplicate billing and credit notes</td>
+<td>13%</td>
+</tr>
+</tbody></table></div>
+<p>Without being told, the topic graph recovered all six background themes and put the 20 escalation documents into their own topic. That topic is where the VP's question leads.</p>
+<p><strong>Does topic sampling change what retrieval returns?</strong> The same 6 broad questions ran as top-10 vector queries on the content index, once without topic sampling and once with each topic mode:</p>
+<div class="notebook-table" data-scroll-label="Table: Top 10 results, 6 discovery questions, No topic sampling, balanced, diverse (factor 0.5)"><table>
+<thead>
+<tr>
+<th>Top 10 results, 6 discovery questions</th>
+<th>No topic sampling</th>
+<th><code>balanced</code></th>
+<th><code>diverse</code> (factor 0.5)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Themes covered, out of 7 (average)</td>
+<td>2.7</td>
+<td>6.2</td>
+<td>6.7</td>
+</tr>
+<tr>
+<td>Questions where the escalation slice appears</td>
+<td>4 of 6</td>
+<td>6 of 6</td>
+<td>6 of 6</td>
+</tr>
+</tbody></table></div>
+<p>Topic sampling spreads a small result budget across the themes, so the escalation slice isn't crowded out. Two limits to note:</p>
+<ul>
+<li><strong>The knowledge base path showed no difference.</strong> Through a knowledge base at minimal reasoning effort, <code>none</code> and <code>diverse</code> returned the same top 10, so the effect above is measured at the Search vector-query level.</li>
+<li><strong>This is a measurement, not an evaluation.</strong> Six questions on 92 synthetic passages measure coverage, not answer quality.</li>
+</ul>
+<p>Two questions from the escalation slice carry the rest of the recipe:</p>
 <ul>
 <li><strong>Connect:</strong> <em>Which suppliers supply the stock items involved in delivery escalations from Tailspin HQ and Wingtip HQ?</em></li>
 <li><strong>Quantify:</strong> <em>How reliable is that supplier, and how much of those items moved?</em></li>
@@ -346,6 +412,41 @@ fiq entity entity-graph-build verify "${PLAN_FLAGS[@]}" --confirm-writes
 fiq entity entity-graph-build publish "${PLAN_FLAGS[@]}"
 </code></pre>
 <p><code>publish</code> prints the knowledge base it created, named <code>…-kb-&lt;hash&gt;</code>. Paste that name into <code>PLUGIN_KB</code> in the first line of Step 3's code cell.</p>
+</div><div class="nb-cell nb-markdown-cell"><h3>Optional: reproduce the topic graph from Chapter 1</h3>
+<p>These commands reuse the <code>fiq</code> helper, <code>DATA</code> and <code>BUILD_ARGS</code> from Step 2. They index all 92 passages, build the topic graph and measure coverage:</p>
+<pre><code class="language-bash">mkdir -p "$DATA/results/inbox" &amp;&amp; cp "$DATA"/corpus-names/*.md "$DATA"/corpus-inbox/*.md "$DATA/results/inbox/"
+fiq entity entity-graph-build inventory --source-kind local_path --source-reference "$DATA/results/inbox" --json &gt; "$DATA/results/inbox-manifest.json"
+
+# 1. Chunk and embed only (no graph extraction): --ontology deferred.
+INBOX=(--build-args "$BUILD_ARGS" --source-kind local_path --source-reference "$DATA/results/inbox"
+  --source-manifest "$DATA/results/inbox-manifest.json" --build-journal "$DATA/results/inbox-journal.json"
+  --ontology deferred --source-description "Synthetic WWI operations inbox")
+fiq entity entity-graph-build plan "${INBOX[@]}" --json          # prints the plan ID
+fiq entity entity-graph-build apply "${INBOX[@]}" --plan-id '&lt;plan ID&gt;' --confirm-writes --wait
+fiq entity entity-graph-build verify "${INBOX[@]}" --confirm-writes
+fiq entity entity-graph-build publish "${INBOX[@]}"              # prints the content index, ...-entity-&lt;hash&gt;-index
+CONTENT_INDEX='&lt;content index from publish&gt;'
+
+# 2. Build topics over that index. verify prints the generation ID and topic index.
+TG=(--state-dir "$DATA/results/topics" --build-args "$BUILD_ARGS" --source-index "$CONTENT_INDEX" --dataset wwi-inbox
+  --key-field uid --text-field snippet --source-field blob_url --vector-field snippet_vector)
+fiq topicgraph topic-graph-build "${TG[@]}" --json plan --model-endpoint "$AZURE_OPENAI_ENDPOINT" \
+  --model-deployment "$AZURE_OPENAI_DEPLOYMENT" --model-name gpt-5.4
+fiq topicgraph topic-graph-build --state-dir "$DATA/results/topics" apply --plan-id '&lt;topic plan ID&gt;' --confirm-writes
+fiq topicgraph topic-graph-build --state-dir "$DATA/results/topics" --json verify
+
+# 3. Link the content index's vector field to the topic index (Search-level retrieval).
+fiq topicgraph topic-graph-build --state-dir "$DATA/results/topics" --json plan-retrieval \
+  --generation-id '&lt;generation ID&gt;' --topic-diversity off
+fiq topicgraph topic-graph-build --state-dir "$DATA/results/topics" --json configure-retrieval --plan-id '&lt;retrieval plan ID&gt;' --confirm-writes
+fiq topicgraph topic-graph-build --state-dir "$DATA/results/topics" --json verify-retrieval --plan-id '&lt;retrieval plan ID&gt;'
+</code></pre>
+<p>To measure coverage, run <code>tools/topic_coverage.py</code>. It sends six broad questions as top-10 vector queries on the content index, once with <code>"topicGraph": {"kind": "none"}</code>, once with <code>balanced</code> and once with <code>diverse</code> at diversity factor 0.5 (see <a href="https://learn.microsoft.com/azure/search/vector-search-how-to-topic-graph">Diversify vector query results with a topic graph</a>), and counts the themes in each result set:</p>
+<pre><code class="language-bash">python tools/topic_coverage.py --endpoint "$AZURE_SEARCH_ENDPOINT" --index "$CONTENT_INDEX" \
+  --descriptor "$HOME/.entity/descriptors/&lt;content graph name&gt;.json" --out results/topic-coverage.json
+</code></pre>
+<p>The questions range from <em>"What are the main operational problems customers raised in Q2 2016?"</em> to the VP's own <em>"Are customer delivery escalations isolated incidents or part of a broader pattern?"</em>; the full list is in the script.</p>
+<p>Each write step shows a card and waits for approval.</p>
 </div><div class="nb-cell nb-markdown-cell"><h3>Step 3. Give agents a knowledge base that can do multi-hop</h3>
 <ul>
 <li><strong>When:</strong> agents call the knowledge base over MCP and ask questions that cross more than one relationship.</li>
@@ -391,13 +492,16 @@ graph_refs <span class="token operator">=</span> <span class="token punctuation"
 
 <span class="token keyword">assert</span> graph_refs<span class="token punctuation">,</span> <span class="token string">"No entity-graph references. Use the agent knowledge base from Step 3."</span>
 <span class="token keyword">assert</span> <span class="token string">"urn:wwi:purchasing.suppliers:12"</span> <span class="token keyword">in</span> text<span class="token punctuation">,</span> <span class="token string">"The supplier row ID is missing. Check that Step 2 used --grounding-index."</span></code></pre></div><div class="nb-output" data-prompt-number="5"><pre class="language-python">Tools<span class="token punctuation">:</span> <span class="token punctuation">[</span><span class="token string">'knowledge_base_retrieve'</span><span class="token punctuation">]</span>
-For delivery escalations <span class="token keyword">from</span> Tailspin HQ<span class="token punctuation">,</span> the stock item involved <span class="token keyword">is</span> <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> sushi roll<span class="token operator">**</span> <span class="token keyword">with</span> stock item <span class="token builtin">id</span> <span class="token operator">**</span>urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>warehouse<span class="token punctuation">.</span>stockitems<span class="token punctuation">:</span><span class="token number">4</span><span class="token operator">**</span><span class="token punctuation">,</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">]</span> <span class="token keyword">and</span> its supplier <span class="token keyword">is</span> <span class="token operator">**</span>The Phone Company<span class="token operator">**</span> <span class="token keyword">with</span> supplier <span class="token builtin">id</span> <span class="token operator">**</span>urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>purchasing<span class="token punctuation">.</span>suppliers<span class="token punctuation">:</span><span class="token number">12</span><span class="token operator">**</span><span class="token punctuation">.</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">]</span>
+The delivery escalation <span class="token keyword">from</span> Tailspin HQ was ESC<span class="token operator">-</span>TS<span class="token operator">-</span><span class="token number">01</span><span class="token punctuation">,</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">1</span><span class="token punctuation">]</span> <span class="token keyword">and</span> it concerned the stock item <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> sushi roll<span class="token operator">**</span><span class="token punctuation">,</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">1</span><span class="token punctuation">]</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">15</span><span class="token punctuation">]</span> which <span class="token keyword">is</span> supplied by <span class="token operator">**</span>The Phone Company<span class="token operator">**</span> <span class="token keyword">with</span> supplier <span class="token builtin">id</span> <span class="token operator">**</span>urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>purchasing<span class="token punctuation">.</span>suppliers<span class="token punctuation">:</span><span class="token number">12</span><span class="token operator">**</span><span class="token punctuation">.</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">]</span>
 
-For delivery escalations <span class="token keyword">from</span> Wingtip HQ<span class="token punctuation">,</span> the stock item involved <span class="token keyword">is</span> <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> hamburger<span class="token operator">**</span> <span class="token keyword">with</span> stock item <span class="token builtin">id</span> <span class="token operator">**</span>urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>warehouse<span class="token punctuation">.</span>stockitems<span class="token punctuation">:</span><span class="token number">5</span><span class="token operator">**</span><span class="token punctuation">,</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">1</span><span class="token punctuation">]</span> <span class="token keyword">and</span> its supplier <span class="token keyword">is</span> <span class="token operator">**</span>The Phone Company<span class="token operator">**</span> <span class="token keyword">with</span> supplier <span class="token builtin">id</span> <span class="token operator">**</span>urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>purchasing<span class="token punctuation">.</span>suppliers<span class="token punctuation">:</span><span class="token number">12</span><span class="token operator">**</span><span class="token punctuation">.</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">1</span><span class="token punctuation">]</span>
+The delivery escalation <span class="token keyword">from</span> Wingtip HQ was ESC<span class="token operator">-</span>WT<span class="token operator">-</span><span class="token number">01</span><span class="token punctuation">,</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">2</span><span class="token punctuation">]</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">13</span><span class="token punctuation">]</span> <span class="token keyword">and</span> it concerned the stock item <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> hamburger<span class="token operator">**</span><span class="token punctuation">,</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">2</span><span class="token punctuation">]</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">13</span><span class="token punctuation">]</span> which <span class="token keyword">is</span> also supplied by <span class="token operator">**</span>The Phone Company<span class="token operator">**</span> <span class="token keyword">with</span> supplier <span class="token builtin">id</span> <span class="token operator">**</span>urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>purchasing<span class="token punctuation">.</span>suppliers<span class="token punctuation">:</span><span class="token number">12</span><span class="token operator">**</span><span class="token punctuation">.</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">2</span><span class="token punctuation">]</span>
 
-So<span class="token punctuation">,</span> the supplier supplying the stock items involved <span class="token keyword">in</span> the delivery escalations <span class="token keyword">from</span> both Tailspin HQ <span class="token keyword">and</span> Wingtip HQ <span class="token keyword">is</span> <span class="token operator">**</span>The Phone Company<span class="token operator">**</span><span class="token punctuation">.</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">1</span><span class="token punctuation">]</span>
-<span class="token number">2</span> references<span class="token punctuation">,</span> <span class="token number">2</span> <span class="token keyword">from</span> the entity graph
-Row IDs <span class="token keyword">in</span> the response<span class="token punctuation">:</span> <span class="token punctuation">[</span><span class="token string">'urn:wwi:purchasing.suppliers:12'</span><span class="token punctuation">,</span> <span class="token string">'urn:wwi:warehouse.stockitems:4'</span><span class="token punctuation">,</span> <span class="token string">'urn:wwi:warehouse.stockitems:5'</span><span class="token punctuation">]</span>
+So<span class="token punctuation">,</span> the suppliers <span class="token keyword">for</span> the stock items involved <span class="token keyword">in</span> delivery escalations are<span class="token punctuation">:</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">2</span><span class="token punctuation">]</span>
+
+<span class="token operator">-</span> <span class="token operator">**</span>Tailspin HQ<span class="token operator">**</span> → <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> sushi roll<span class="token operator">**</span> → <span class="token operator">**</span>The Phone Company<span class="token operator">**</span><span class="token punctuation">.</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">]</span>
+<span class="token operator">-</span> <span class="token operator">**</span>Wingtip HQ<span class="token operator">**</span> → <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> hamburger<span class="token operator">**</span> → <span class="token operator">**</span>The Phone Company<span class="token operator">**</span><span class="token punctuation">.</span><span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">2</span><span class="token punctuation">]</span>
+<span class="token number">18</span> references<span class="token punctuation">,</span> <span class="token number">2</span> <span class="token keyword">from</span> the entity graph
+Row IDs <span class="token keyword">in</span> the response<span class="token punctuation">:</span> <span class="token punctuation">[</span><span class="token string">'urn:wwi:purchasing.suppliers:12'</span><span class="token punctuation">,</span> <span class="token string">'urn:wwi:sales.customers:1'</span><span class="token punctuation">,</span> <span class="token string">'urn:wwi:warehouse.stockitems:4'</span><span class="token punctuation">,</span> <span class="token string">'urn:wwi:warehouse.stockitems:5'</span><span class="token punctuation">]</span>
 </pre></div></div><div class="nb-cell nb-markdown-cell"><p>The graph rows carry <code>urn:wwi:purchasing.suppliers:12</code> and <code>urn:wwi:warehouse.stockitems:4</code> and <code>:5</code>, the same keys the SQL tables use.</p>
 </div><div class="nb-cell nb-markdown-cell"><h2>Chapter 3: Quantify</h2>
 <p>The knowledge base has returned row IDs. Now the agent hands them to SQL, and you measure which part of the pipeline made that possible.</p>
@@ -430,19 +534,21 @@ stock_item_activity <span class="token punctuation">{</span><span class="token s
 
 Checks<span class="token punctuation">:</span> <span class="token punctuation">{</span><span class="token string">'kb_called_first'</span><span class="token punctuation">:</span> <span class="token boolean">True</span><span class="token punctuation">,</span> <span class="token string">'sql_called_with_supplier_12'</span><span class="token punctuation">:</span> <span class="token boolean">True</span><span class="token punctuation">,</span> <span class="token string">'sql_called_with_items_4_5'</span><span class="token punctuation">:</span> <span class="token boolean">True</span><span class="token punctuation">,</span> <span class="token string">'answer_names_supplier'</span><span class="token punctuation">:</span> <span class="token boolean">True</span><span class="token punctuation">,</span> <span class="token string">'answer_has_on_time_rate'</span><span class="token punctuation">:</span> <span class="token boolean">True</span><span class="token punctuation">,</span> <span class="token string">'answer_cites'</span><span class="token punctuation">:</span> <span class="token boolean">True</span><span class="token punctuation">}</span>
 
-The delivery escalations <span class="token keyword">for</span> Tailspin HQ <span class="token keyword">and</span> Wingtip HQ involved these stock items<span class="token punctuation">,</span> both supplied by <span class="token operator">**</span>The Phone Company<span class="token operator">**</span> <span class="token punctuation">(</span>`urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>purchasing<span class="token punctuation">.</span>suppliers<span class="token punctuation">:</span><span class="token number">12</span>`<span class="token punctuation">)</span> <span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">,</span> ref_id<span class="token punctuation">:</span><span class="token number">2</span><span class="token punctuation">;</span> ESC<span class="token operator">-</span>TS<span class="token operator">-</span><span class="token number">01</span><span class="token punctuation">:</span> Tailspin late<span class="token operator">-</span>delivery escalation<span class="token punctuation">,</span> ESC<span class="token operator">-</span>WT<span class="token operator">-</span><span class="token number">01</span><span class="token punctuation">:</span> Wingtip delivery complaint<span class="token punctuation">]</span><span class="token punctuation">.</span>
+The delivery escalations are<span class="token punctuation">:</span>
 
-<span class="token operator">-</span> <span class="token operator">**</span>Tailspin HQ<span class="token operator">**</span> → <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> sushi roll<span class="token operator">**</span> <span class="token punctuation">(</span>`urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>warehouse<span class="token punctuation">.</span>stockitems<span class="token punctuation">:</span><span class="token number">4</span>`<span class="token punctuation">)</span> → supplier <span class="token operator">**</span>The Phone Company<span class="token operator">**</span> <span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">;</span> ref_id<span class="token punctuation">:</span><span class="token number">1</span><span class="token punctuation">]</span>
-<span class="token operator">-</span> <span class="token operator">**</span>Wingtip HQ<span class="token operator">**</span> → <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> hamburger<span class="token operator">**</span> <span class="token punctuation">(</span>`urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>warehouse<span class="token punctuation">.</span>stockitems<span class="token punctuation">:</span><span class="token number">5</span>`<span class="token punctuation">)</span> → supplier <span class="token operator">**</span>The Phone Company<span class="token operator">**</span> <span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">2</span><span class="token punctuation">;</span> ref_id<span class="token punctuation">:</span><span class="token number">13</span><span class="token punctuation">]</span>
+<span class="token operator">-</span> <span class="token operator">**</span>Tailspin HQ <span class="token operator">/</span> ESC<span class="token operator">-</span>TS<span class="token operator">-</span><span class="token number">01</span><span class="token operator">**</span> → <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> sushi roll<span class="token operator">**</span> <span class="token punctuation">(</span>`urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>warehouse<span class="token punctuation">.</span>stockitems<span class="token punctuation">:</span><span class="token number">4</span>`<span class="token punctuation">)</span> → supplier <span class="token operator">**</span>The Phone Company<span class="token operator">**</span> <span class="token punctuation">(</span>`urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>purchasing<span class="token punctuation">.</span>suppliers<span class="token punctuation">:</span><span class="token number">12</span>`<span class="token punctuation">)</span> <span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">,</span> ref_id<span class="token punctuation">:</span><span class="token number">1</span><span class="token punctuation">]</span>
+<span class="token operator">-</span> <span class="token operator">**</span>Wingtip HQ <span class="token operator">/</span> ESC<span class="token operator">-</span>WT<span class="token operator">-</span><span class="token number">01</span><span class="token operator">**</span> → <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> hamburger<span class="token operator">**</span> <span class="token punctuation">(</span>`urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>warehouse<span class="token punctuation">.</span>stockitems<span class="token punctuation">:</span><span class="token number">5</span>`<span class="token punctuation">)</span> → supplier <span class="token operator">**</span>The Phone Company<span class="token operator">**</span> <span class="token punctuation">(</span>`urn<span class="token punctuation">:</span>wwi<span class="token punctuation">:</span>purchasing<span class="token punctuation">.</span>suppliers<span class="token punctuation">:</span><span class="token number">12</span>`<span class="token punctuation">)</span> <span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">2</span><span class="token punctuation">,</span> ref_id<span class="token punctuation">:</span><span class="token number">10</span><span class="token punctuation">]</span>
 
-<span class="token operator">**</span>Supplier on<span class="token operator">-</span>time PO delivery rate<span class="token operator">**</span>  
-<span class="token operator">-</span> <span class="token operator">**</span>The Phone Company<span class="token operator">**</span><span class="token punctuation">:</span> <span class="token operator">**</span><span class="token number">100.0</span><span class="token operator">%</span><span class="token operator">**</span> on<span class="token operator">-</span>time <span class="token punctuation">(</span><span class="token number">5</span><span class="token operator">/</span><span class="token number">5</span> received POs<span class="token punctuation">)</span> — <span class="token keyword">from</span> <span class="token operator">**</span>`supplier_on_time_rate`<span class="token operator">**</span>
+Results<span class="token punctuation">:</span>
 
-<span class="token operator">**</span>Q2 <span class="token number">2016</span> units issued<span class="token operator">**</span>  
-<span class="token operator">-</span> <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> sushi roll<span class="token operator">**</span><span class="token punctuation">:</span> <span class="token operator">**</span><span class="token number">330</span><span class="token operator">**</span> units — <span class="token keyword">from</span> <span class="token operator">**</span>`stock_item_activity`<span class="token operator">**</span>
-<span class="token operator">-</span> <span class="token operator">**</span>USB food flash drive <span class="token operator">-</span> hamburger<span class="token operator">**</span><span class="token punctuation">:</span> <span class="token operator">**</span><span class="token number">276</span><span class="token operator">**</span> units — <span class="token keyword">from</span> <span class="token operator">**</span>`stock_item_activity`<span class="token operator">**</span>
+<span class="token operator">|</span> HQ <span class="token operator">|</span> Escalation <span class="token operator">|</span> Stock item <span class="token operator">|</span> Supplier <span class="token operator">|</span> On<span class="token operator">-</span>time PO delivery rate <span class="token operator">|</span> Q2 <span class="token number">2016</span> units issued <span class="token operator">|</span>
+<span class="token operator">|</span><span class="token operator">-</span><span class="token operator">-</span><span class="token operator">-</span><span class="token operator">|</span><span class="token operator">-</span><span class="token operator">-</span><span class="token operator">-</span><span class="token operator">|</span><span class="token operator">-</span><span class="token operator">-</span><span class="token operator">-</span><span class="token operator">|</span><span class="token operator">-</span><span class="token operator">-</span><span class="token operator">-</span><span class="token operator">|</span><span class="token operator">-</span><span class="token operator">-</span><span class="token operator">-</span><span class="token punctuation">:</span><span class="token operator">|</span><span class="token operator">-</span><span class="token operator">-</span><span class="token operator">-</span><span class="token punctuation">:</span><span class="token operator">|</span>
+<span class="token operator">|</span> Tailspin HQ <span class="token operator">|</span> ESC<span class="token operator">-</span>TS<span class="token operator">-</span><span class="token number">01</span> <span class="token operator">|</span> USB food flash drive <span class="token operator">-</span> sushi roll <span class="token operator">|</span> The Phone Company <span class="token operator">|</span> <span class="token operator">**</span><span class="token number">100</span><span class="token operator">%</span><span class="token operator">**</span> <span class="token punctuation">(</span>`supplier_on_time_rate`<span class="token punctuation">)</span> <span class="token operator">|</span> <span class="token operator">**</span><span class="token number">330</span><span class="token operator">**</span> <span class="token punctuation">(</span>`stock_item_activity`<span class="token punctuation">)</span> <span class="token operator">|</span>
+<span class="token operator">|</span> Wingtip HQ <span class="token operator">|</span> ESC<span class="token operator">-</span>WT<span class="token operator">-</span><span class="token number">01</span> <span class="token operator">|</span> USB food flash drive <span class="token operator">-</span> hamburger <span class="token operator">|</span> The Phone Company <span class="token operator">|</span> <span class="token operator">**</span><span class="token number">100</span><span class="token operator">%</span><span class="token operator">**</span> <span class="token punctuation">(</span>`supplier_on_time_rate`<span class="token punctuation">)</span> <span class="token operator">|</span> <span class="token operator">**</span><span class="token number">276</span><span class="token operator">**</span> <span class="token punctuation">(</span>`stock_item_activity`<span class="token punctuation">)</span> <span class="token operator">|</span>
 
-So there <span class="token keyword">is</span> <span class="token operator">**</span>one supplier involved<span class="token punctuation">:</span> The Phone Company<span class="token operator">**</span><span class="token punctuation">,</span> <span class="token keyword">with</span> a <span class="token operator">**</span><span class="token number">100.0</span><span class="token operator">%</span><span class="token operator">**</span> on<span class="token operator">-</span>time PO delivery rate<span class="token punctuation">,</span> supplying both escalated items<span class="token punctuation">.</span>
+Notes<span class="token punctuation">:</span>
+<span class="token operator">-</span> The supplier <span class="token keyword">is</span> the same <span class="token keyword">for</span> both items<span class="token punctuation">:</span> <span class="token operator">**</span>The Phone Company<span class="token operator">**</span> <span class="token punctuation">[</span>ref_id<span class="token punctuation">:</span><span class="token number">0</span><span class="token punctuation">,</span> ref_id<span class="token punctuation">:</span><span class="token number">2</span><span class="token punctuation">]</span><span class="token punctuation">.</span>
+<span class="token operator">-</span> `supplier_on_time_rate` returned <span class="token operator">**</span><span class="token number">5</span><span class="token operator">/</span><span class="token number">5</span> purchase orders on time <span class="token operator">=</span> <span class="token number">1.0</span> <span class="token punctuation">(</span><span class="token number">100</span><span class="token operator">%</span><span class="token punctuation">)</span><span class="token operator">**</span> <span class="token keyword">for</span> The Phone Company<span class="token punctuation">.</span>
 </pre></div></div><div class="nb-cell nb-markdown-cell"><p>Each check is <code>True</code> when the agent called the knowledge base first, called both SQL tools with the right row IDs, and named and cited the supplier. The output above is from a live run on December 19, 2026, against the grounded names-only graph; endpoints are redacted. The same chain passed 3 of 3 runs in the measured results.</p>
 <p>The agent names The Phone Company as the supplier for both escalated items, then reports 5 of 5 purchase orders on time (<code>supplier_on_time_rate</code>; all five are 2013 orders in the WWI sample, too few to judge reliability in general) and 330 and 276 units issued in Q2 2016 (<code>stock_item_activity</code>), with a document citation for each escalation.</p>
 </div><div class="nb-cell nb-markdown-cell"><h3>Step 6. Measure what each part adds</h3>
@@ -480,12 +586,13 @@ done
 <td><img src="/forgebook/preview/pr-147/notebook/media/auto-ontology-foundry-iq-grounded-graph/04-graph-with-grounding.png" alt="Entity graph built with grounding: 13 entities and 14 relationships, every entity marked as grounded."></td>
 </tr>
 </tbody></table></div>
-<p>The same question set ran against three configurations of the same 20 names-only documents. Each used a knowledge base with medium reasoning effort and a 120-second runtime: 3 document questions × 3 runs, the multi-hop question by name and by ID × 3 runs, and 3 agent runs.</p>
-<div class="notebook-table" data-scroll-label="Table: Same questions, names-only documents, (a) Hybrid retrieval, no graph, (c) Auto Ontology ontology, no grounding, (d) Auto Ontology ontology + grounding"><table>
+<p>The same question set ran against four configurations of the same 20 names-only documents. Each used a knowledge base with medium reasoning effort and a 120-second runtime: 3 document questions × 3 runs, the multi-hop question by name and by ID × 3 runs, and 3 agent runs.</p>
+<div class="notebook-table" data-scroll-label="Table: Same questions, names-only documents, (a) Hybrid retrieval, no graph, (b) Default schema_org ontology + grounding, (c) Auto Ontology ontology, no grounding and 1 more"><table>
 <thead>
 <tr>
 <th>Same questions, names-only documents</th>
 <th>(a) Hybrid retrieval, no graph</th>
+<th>(b) Default <code>schema_org</code> ontology + grounding</th>
 <th>(c) Auto Ontology ontology, no grounding</th>
 <th>(d) Auto Ontology ontology + grounding</th>
 </tr>
@@ -495,27 +602,32 @@ done
 <td>9 of 9</td>
 <td>9 of 9</td>
 <td>9 of 9</td>
+<td>9 of 9</td>
 </tr>
 <tr>
 <td>Multi-hop question answered</td>
 <td>6 of 6</td>
+<td>4 of 6</td>
 <td>6 of 6</td>
 <td>6 of 6</td>
 </tr>
 <tr>
 <td>Answers backed by graph results</td>
 <td>0 of 12</td>
+<td>8 of 12</td>
 <td>12 of 12</td>
 <td>11 of 12</td>
 </tr>
 <tr>
 <td>Answers that return the correct row ID</td>
 <td>0 of 6</td>
+<td>3 of 6</td>
 <td>0 of 6</td>
 <td>5 of 6</td>
 </tr>
 <tr>
 <td>Agent reaches SQL by row ID</td>
+<td><strong>0 of 3</strong></td>
 <td><strong>0 of 3</strong></td>
 <td><strong>0 of 3</strong></td>
 <td><strong>3 of 3</strong></td>
@@ -545,15 +657,21 @@ done
 <td>14 of 14</td>
 </tr>
 </tbody></table></div>
-<p><strong>What the numbers say.</strong> Every configuration found the right answer in the documents; on a corpus this small, retrieval alone is enough to read them. The difference is what the agent can do next. Hybrid retrieval and the ungrounded graph name The Phone Company from the text, then stop: there's no ID to pass to SQL, and the SQL tools refuse names. The ontology made the graph's types and relationships match the business model (12 of 12 answers used graph rows), but only grounding attached the row IDs.</p>
+<p><strong>What the numbers say.</strong> Every configuration found the right answer in the documents; on a corpus this small, retrieval alone is enough to read them. The difference is what the agent can do next.</p>
+<ul>
+<li><strong>(a) and (c):</strong> hybrid retrieval and the ungrounded graph name The Phone Company from the text, then stop. There's no ID to pass to SQL, and the SQL tools refuse names.</li>
+<li><strong>(b):</strong> grounding still resolved 8 of the 10 database rows under the default ontology, so the agent got the supplier's ID and called the reliability metric in every run. But <code>schema_org</code> folded customers, suppliers and buying groups into <code>Organization</code> and escalations into <code>CreativeWork</code>, with no typed escalation-to-item relationship. The agent never got the stock-item IDs, so it couldn't report the units moved.</li>
+<li><strong>(d):</strong> the Auto Ontology ontology supplied the business types and relationships (escalation → stock item → supplier), and grounding attached the row IDs. Only the two together completed the chain.</li>
+</ul>
 <p><strong>Ontology effort.</strong> The questions need 6 classes and 6 relationships. The Auto Ontology export supplied 4 of the classes (Customer, BuyingGroup, Supplier, StockItem) and 2 of the relationships (stock item to supplier, customer to buying group), plus Order, Invoice and 6 more joins the questions don't use. The 2 document-only classes and 4 document relationships were added by hand in <code>alignment.json</code>. It took two corrections, both measured: key-string aliases such as <code>CustomerID 401</code>, and naming document entities by code only. The conversion itself runs in under a second; writing <code>alignment.json</code> wasn't timed.</p>
 <p>The next cell reads the saved results from the verified runs.</p>
 </div><div class="nb-cell nb-code-cell"><div class="nb-input" data-prompt-number="7"><pre class="language-python"><code class="language-python" data-language="python">results <span class="token operator">=</span> json<span class="token punctuation">.</span>loads<span class="token punctuation">(</span><span class="token punctuation">(</span>DATA_DIR <span class="token operator">/</span> <span class="token string">"measured-results.json"</span><span class="token punctuation">)</span><span class="token punctuation">.</span>read_text<span class="token punctuation">(</span>encoding<span class="token operator">=</span><span class="token string">"utf-8"</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
 <span class="token keyword">for</span> name<span class="token punctuation">,</span> row <span class="token keyword">in</span> results<span class="token punctuation">[</span><span class="token string">"p0_comparison"</span><span class="token punctuation">]</span><span class="token punctuation">[</span><span class="token string">"configurations"</span><span class="token punctuation">]</span><span class="token punctuation">.</span>items<span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">:</span>
-    <span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string-interpolation"><span class="token string">f"</span><span class="token interpolation"><span class="token punctuation">{</span>name<span class="token punctuation">:</span><span class="token format-spec">&lt;40</span><span class="token punctuation">}</span></span><span class="token string"> documents=</span><span class="token interpolation"><span class="token punctuation">{</span>row<span class="token punctuation">[</span><span class="token string">'document_questions_pass'</span><span class="token punctuation">]</span><span class="token punctuation">:</span><span class="token format-spec">&lt;5</span><span class="token punctuation">}</span></span><span class="token string"> row IDs=</span><span class="token interpolation"><span class="token punctuation">{</span>row<span class="token punctuation">[</span><span class="token string">'correct_row_id_names'</span><span class="token punctuation">]</span><span class="token punctuation">:</span><span class="token format-spec">&lt;4</span><span class="token punctuation">}</span></span><span class="token string"> "</span></span>
-          <span class="token string-interpolation"><span class="token string">f"agent reaches SQL=</span><span class="token interpolation"><span class="token punctuation">{</span>row<span class="token punctuation">[</span><span class="token string">'agent_reaches_sql'</span><span class="token punctuation">]</span><span class="token punctuation">}</span></span><span class="token string">"</span></span><span class="token punctuation">)</span></code></pre></div><div class="nb-output" data-prompt-number="7"><pre class="language-python">hybrid_no_graph                          documents<span class="token operator">=</span><span class="token number">9</span><span class="token operator">/</span><span class="token number">9</span>   row IDs<span class="token operator">=</span><span class="token number">0</span><span class="token operator">/</span><span class="token number">6</span>  agent reaches SQL<span class="token operator">=</span><span class="token number">0</span><span class="token operator">/</span><span class="token number">3</span>
-auto_ontology_ontology_no_grounding      documents<span class="token operator">=</span><span class="token number">9</span><span class="token operator">/</span><span class="token number">9</span>   row IDs<span class="token operator">=</span><span class="token number">0</span><span class="token operator">/</span><span class="token number">6</span>  agent reaches SQL<span class="token operator">=</span><span class="token number">0</span><span class="token operator">/</span><span class="token number">3</span>
-auto_ontology_ontology_with_grounding    documents<span class="token operator">=</span><span class="token number">9</span><span class="token operator">/</span><span class="token number">9</span>   row IDs<span class="token operator">=</span><span class="token number">5</span><span class="token operator">/</span><span class="token number">6</span>  agent reaches SQL<span class="token operator">=</span><span class="token number">3</span><span class="token operator">/</span><span class="token number">3</span>
+    <span class="token keyword">print</span><span class="token punctuation">(</span><span class="token string-interpolation"><span class="token string">f"</span><span class="token interpolation"><span class="token punctuation">{</span>name<span class="token punctuation">:</span><span class="token format-spec">&lt;44</span><span class="token punctuation">}</span></span><span class="token string"> documents=</span><span class="token interpolation"><span class="token punctuation">{</span>row<span class="token punctuation">[</span><span class="token string">'document_questions_pass'</span><span class="token punctuation">]</span><span class="token punctuation">:</span><span class="token format-spec">&lt;5</span><span class="token punctuation">}</span></span><span class="token string"> row IDs=</span><span class="token interpolation"><span class="token punctuation">{</span>row<span class="token punctuation">[</span><span class="token string">'correct_row_id_names'</span><span class="token punctuation">]</span><span class="token punctuation">:</span><span class="token format-spec">&lt;4</span><span class="token punctuation">}</span></span><span class="token string"> "</span></span>
+          <span class="token string-interpolation"><span class="token string">f"agent reaches SQL=</span><span class="token interpolation"><span class="token punctuation">{</span>row<span class="token punctuation">[</span><span class="token string">'agent_reaches_sql'</span><span class="token punctuation">]</span><span class="token punctuation">}</span></span><span class="token string">"</span></span><span class="token punctuation">)</span></code></pre></div><div class="nb-output" data-prompt-number="7"><pre class="language-python">hybrid_no_graph                              documents<span class="token operator">=</span><span class="token number">9</span><span class="token operator">/</span><span class="token number">9</span>   row IDs<span class="token operator">=</span><span class="token number">0</span><span class="token operator">/</span><span class="token number">6</span>  agent reaches SQL<span class="token operator">=</span><span class="token number">0</span><span class="token operator">/</span><span class="token number">3</span>
+default_schema_org_ontology_with_grounding   documents<span class="token operator">=</span><span class="token number">9</span><span class="token operator">/</span><span class="token number">9</span>   row IDs<span class="token operator">=</span><span class="token number">3</span><span class="token operator">/</span><span class="token number">6</span>  agent reaches SQL<span class="token operator">=</span><span class="token number">0</span><span class="token operator">/</span><span class="token number">3</span>
+auto_ontology_ontology_no_grounding          documents<span class="token operator">=</span><span class="token number">9</span><span class="token operator">/</span><span class="token number">9</span>   row IDs<span class="token operator">=</span><span class="token number">0</span><span class="token operator">/</span><span class="token number">6</span>  agent reaches SQL<span class="token operator">=</span><span class="token number">0</span><span class="token operator">/</span><span class="token number">3</span>
+auto_ontology_ontology_with_grounding        documents<span class="token operator">=</span><span class="token number">9</span><span class="token operator">/</span><span class="token number">9</span>   row IDs<span class="token operator">=</span><span class="token number">5</span><span class="token operator">/</span><span class="token number">6</span>  agent reaches SQL<span class="token operator">=</span><span class="token number">3</span><span class="token operator">/</span><span class="token number">3</span>
 </pre></div></div><div class="nb-cell nb-markdown-cell"><h2>Chapter 4: Decide</h2>
 <p>Back to the VP. Here is the answer the evidence supports, with what it can't support stated alongside:</p>
 <blockquote>
@@ -687,7 +805,7 @@ auto_ontology_ontology_with_grounding    documents<span class="token operator">=
 <li><strong>Semantic alignment and identity resolution, kept separate.</strong> <code>ossie_to_owl.py</code> turned the Auto Ontology export into an 8-class extraction ontology, and <code>alignment.json</code> into a grounding list that maps names, aliases and key strings to <code>urn:wwi</code> row IDs.</li>
 <li><strong>A grounded entity graph.</strong> Every node in the names-only build is grounded, 13 of 13, and so are both ends of 14 of 14 relationships. Database entities carry the row ID SQL uses; escalations and policies carry synthetic <code>urn:demo:</code> IDs.</li>
 <li><strong>A knowledge base built for multi-hop over MCP.</strong> Medium effort, a longer runtime and graph-aware instructions took a single retrieval call from failing the multi-hop question to 12 of 12 passing runs.</li>
-<li><strong>An agent that joins documents to SQL by ID, and a measurement of why.</strong> Hybrid retrieval, an ungrounded graph and a grounded graph all answered the document questions, but only grounding let the agent reach SQL: 3 of 3 runs, against 0 of 3.</li>
+<li><strong>An agent that joins documents to SQL by ID, and a measurement of why.</strong> All four configurations answered the document questions, but only the Auto Ontology ontology plus grounding let the agent reach SQL: 3 of 3 runs, against 0 of 3. A topic graph over a larger inbox found the escalation slice as its own theme.</li>
 </ul>
 <p>The reusable pieces are <code>ossie_to_owl.py</code>, the <code>alignment.json</code> format, <code>tools/agent_kb.py</code> and the ID-only tool pattern in <code>tools/wwi_metrics.py</code>.</p>
 </div><div class="nb-cell nb-markdown-cell"><h2>Next steps</h2>
@@ -699,9 +817,8 @@ auto_ontology_ontology_with_grounding    documents<span class="token operator">=
 </ul>
 <p><strong>Next experiments</strong></p>
 <ul>
-<li><strong>Default ontology with grounding.</strong> Build the same documents with the plugin's default <code>schema_org</code> ontology and the same grounding list, to see what the Auto Ontology ontology adds beyond grounding. This recipe doesn't measure that comparison.</li>
 <li><strong>Hand-authored ontology.</strong> Compare authoring time and results against an ontology written by hand.</li>
-<li><strong>Topic graph discovery.</strong> Build a topic graph over a larger document estate and compare theme coverage and evidence diversity with plain vector retrieval.</li>
+<li><strong>Topic graph at scale.</strong> Repeat the discovery measurement on a real document estate, evaluate answer quality as well as theme coverage, and test topic sampling through the knowledge base at higher reasoning effort.</li>
 <li><strong>Auto Ontology MCP against ID-only SQL.</strong> Run single-key, multi-key, unknown-key and ambiguous-key questions through both, require identical metrics, and inspect every SQL statement Auto Ontology runs.</li>
 </ul>
 <p><strong>Production</strong></p>
