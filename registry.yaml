@@ -356,3 +356,17 @@
     - mcp
     - code-interpreter
     - responses
+
+- slug: auto-ontology-foundry-iq-grounded-graph
+  path: notebooks/auto-ontology-foundry-iq-grounded-graph.ipynb
+  title: "Teach agents your business: Auto Ontology and Foundry IQ"
+  description: "Reuse an NVIDIA Auto Ontology model to build a grounded Foundry IQ graph, then let an agent trace delivery escalations to a supplier and pass row IDs to SQL."
+  authors:
+    - github: farzad528
+  tags:
+    - iq
+    - retrieval
+    - grounding
+    - mcp
+    - azure-ai-search
+    - agents

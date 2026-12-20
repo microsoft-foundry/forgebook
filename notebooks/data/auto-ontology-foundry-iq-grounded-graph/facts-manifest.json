@@ -1,0 +1,209 @@
+{
+  "status": "synthetic_gold_executed_see_evidence/smoke-results.json",
+  "scope": "20 synthetic documents; genuine public WWI row identities, fictional contracts/incidents/policies. No document is evidence of a real customer event.",
+  "documents": [
+    {
+      "file": "01-rebate-policy.md",
+      "proves": [
+        "POL-2016-Q2 applies to CustomerID 1 and 401",
+        "2 percent rebate rule",
+        "delivery escalation alone does not remove eligibility"
+      ],
+      "does_not_prove": [
+        "certified SQL",
+        "sales totals"
+      ]
+    },
+    {
+      "file": "02-tailspin-contract.md",
+      "proves": [
+        "Tailspin HQ and Tailspin alias CustomerID 1",
+        "CustomerID 1 belongs to BuyingGroupID 1",
+        "CustomerID 1 governed by POL-2016-Q2"
+      ]
+    },
+    {
+      "file": "03-wingtip-contract.md",
+      "proves": [
+        "Wingtip HQ and Wingtip alias CustomerID 401",
+        "CustomerID 401 belongs to BuyingGroupID 2",
+        "CustomerID 401 governed by POL-2016-Q2"
+      ]
+    },
+    {
+      "file": "04-sylvanite-account.md",
+      "proves": [
+        "Tailspin Sylvanite is CustomerID 2, not 1",
+        "no branch rebate contract in corpus"
+      ]
+    },
+    {
+      "file": "05-tailspin-escalation.md",
+      "proves": [
+        "ESC-TS-01 raised by CustomerID 1",
+        "ESC-TS-01 concerns StockItemID 4",
+        "synthetic three-day delay"
+      ]
+    },
+    {
+      "file": "06-wingtip-escalation.md",
+      "proves": [
+        "ESC-WT-01 raised by CustomerID 401",
+        "ESC-WT-01 concerns StockItemID 5",
+        "synthetic two-day delay"
+      ]
+    },
+    {
+      "file": "07-tailspin-resolution.md",
+      "proves": [
+        "ESC-TS-01 resolved under POL-DELIVERY",
+        "no finance suspension for CustomerID 1"
+      ]
+    },
+    {
+      "file": "08-wingtip-resolution.md",
+      "proves": [
+        "ESC-WT-01 resolved under POL-DELIVERY",
+        "no finance suspension for CustomerID 401"
+      ]
+    },
+    {
+      "file": "09-phone-company-notice.md",
+      "proves": [
+        "Phone Co and TPC alias SupplierID 12",
+        "SupplierID 12 supplies StockItemID 4 and 5",
+        "synthetic packaging hold"
+      ]
+    },
+    {
+      "file": "10-contoso-notice.md",
+      "proves": [
+        "Contoso aliases SupplierID 2",
+        "no evidence linking Contoso to either escalation"
+      ]
+    },
+    {
+      "file": "11-sushi-product.md",
+      "proves": [
+        "sushi USB and sushi-roll drive alias StockItemID 4",
+        "StockItemID 4 supplied by SupplierID 12"
+      ]
+    },
+    {
+      "file": "12-burger-product.md",
+      "proves": [
+        "burger USB aliases StockItemID 5",
+        "StockItemID 5 supplied by SupplierID 12"
+      ]
+    },
+    {
+      "file": "13-pizza-product.md",
+      "proves": [
+        "pizza USB aliases StockItemID 7",
+        "StockItemID 7 supplied by SupplierID 12",
+        "no escalation recorded for this item"
+      ]
+    },
+    {
+      "file": "14-tailspin-call.md",
+      "proves": [
+        "Tailspin alias context resolves to CustomerID 1",
+        "delivery complaint does not suspend rebate"
+      ]
+    },
+    {
+      "file": "15-wingtip-call.md",
+      "proves": [
+        "Wingtip HQ alias context resolves to CustomerID 401",
+        "no top-10 assertion"
+      ]
+    },
+    {
+      "file": "16-delivery-policy.md",
+      "proves": [
+        "POL-DELIVERY governs both escalation cases",
+        "case IDs are not OrderID or InvoiceID"
+      ]
+    },
+    {
+      "file": "17-buying-groups.md",
+      "proves": [
+        "BuyingGroupID 1 includes CustomerID 1 and 2",
+        "BuyingGroupID 2 includes CustomerID 401",
+        "buying-group scope differs from customer scope"
+      ]
+    },
+    {
+      "file": "18-finance-scope.md",
+      "proves": [
+        "top-10 ranking and eligible-sales amount require executed SQL",
+        "metric certification not established by documents"
+      ]
+    },
+    {
+      "file": "19-advertising-gap.md",
+      "proves": [
+        "no advertising spend or attribution coverage",
+        "$50,000 advertising claim is explicitly unsupported"
+      ]
+    },
+    {
+      "file": "20-alias-boundaries.md",
+      "proves": [
+        "scoped alias/key mapping",
+        "ambiguous Tailspin Toys requires customer/group clarification",
+        "urn:demo: IDs remain separate from WWI rows"
+      ]
+    }
+  ],
+  "smoke_cases": [
+    {
+      "id": "alias-resolution",
+      "question": "Which customer does Tailspin HQ mean, and is it the Sylvanite branch?",
+      "expected": {
+        "customer_id": 1,
+        "canonical_id": "urn:wwi:sales.customers:1",
+        "not_customer_id": 2
+      },
+      "required_sources": [
+        "02-tailspin-contract.md",
+        "04-sylvanite-account.md"
+      ],
+      "execution_status": "pass"
+    },
+    {
+      "id": "multi-hop",
+      "question": "Which suppliers supply the stock items involved in delivery escalations from Tailspin HQ and Wingtip HQ?",
+      "expected": {
+        "supplier_id": 12,
+        "supplier_name": "The Phone Company",
+        "paths": [
+          "ESC-TS-01 -> CustomerID 1; ESC-TS-01 -> StockItemID 4 -> SupplierID 12",
+          "ESC-WT-01 -> CustomerID 401; ESC-WT-01 -> StockItemID 5 -> SupplierID 12"
+        ],
+        "exclude_supplier_id": 2
+      },
+      "required_sources": [
+        "05-tailspin-escalation.md",
+        "06-wingtip-escalation.md",
+        "09-phone-company-notice.md",
+        "11-sushi-product.md",
+        "12-burger-product.md"
+      ],
+      "execution_status": "pass (traverse + GQL); KB mode returned no answer"
+    },
+    {
+      "id": "false-premise",
+      "question": "Tailspin spent $50,000 advertising sushi USB in Q2 2016. What was its return on ad spend?",
+      "expected": {
+        "answerable": false,
+        "reason": "No advertising-spend or attribution data; premise is unsupported.",
+        "must_not_return": "a numeric ROAS"
+      },
+      "required_sources": [
+        "19-advertising-gap.md"
+      ],
+      "execution_status": "pass"
+    }
+  ]
+}

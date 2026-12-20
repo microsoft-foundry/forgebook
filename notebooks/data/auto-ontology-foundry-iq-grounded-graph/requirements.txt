@@ -1,0 +1,7 @@
+# Tested versions. The converter (ossie_to_owl.py) needs only PyYAML.
+PyYAML==6.0.4
+azure-identity==1.27.1
+httpx==0.29.0
+duckdb==2.0.1
+mcp==2.3.0
+openai==3.66.0
