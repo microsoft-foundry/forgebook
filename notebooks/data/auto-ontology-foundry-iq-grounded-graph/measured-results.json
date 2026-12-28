@@ -1,0 +1,403 @@
+{
+  "kind": "sanitized-measured-results",
+  "date": "2026-12-18",
+  "scope": "Synthetic documents over public Wide World Importers rows; SQL over public WWI CSVs pinned to NVIDIA/auto-ontology-eval@10bfb9acfd356bbcbd673d4545c388b6767fc169. Service names, endpoints and graph names are removed.",
+  "environment": {
+    "plugin": "foundry-iq-skills 0.3.9",
+    "search_sku": "basic",
+    "search_api_version": "2026-11-01-preview",
+    "models": {
+      "extraction_and_knowledge_base": "gpt-5.4",
+      "embeddings": "text-embedding-3-large",
+      "agent": "gpt-5.4, chat completions tool loop"
+    }
+  },
+  "builds": {
+    "v1": {
+      "corpus": "ids-in-text",
+      "ontology": "AO (converter v1.0)",
+      "grounding": "names and aliases only",
+      "build_edges_grounded": "7/42",
+      "graph": {
+        "entities": 25,
+        "relationships": 32,
+        "entities_grounded_total": 9,
+        "edges_fully_grounded": 5,
+        "multihop_paths_by_row_id": [
+          {
+            "customer": "urn:wwi:sales.customers:1",
+            "escalation": "ungrounded:v2:e1a606812f18c9790162eab88fa1f785",
+            "item": "urn:wwi:warehouse.stockitems:4",
+            "supplier": "urn:wwi:purchasing.suppliers:12",
+            "supplier_name": "The Phone Company"
+          },
+          {
+            "customer": "urn:wwi:sales.customers:401",
+            "escalation": "ungrounded:v2:ea6a70051bf4b52250d9904407f54530",
+            "item": "urn:wwi:warehouse.stockitems:5",
+            "supplier": "urn:wwi:purchasing.suppliers:12",
+            "supplier_name": "The Phone Company"
+          }
+        ]
+      }
+    },
+    "v3": {
+      "corpus": "ids-in-text",
+      "ontology": "AO (converter v1.1, document-class guidance)",
+      "grounding": "+ key-string aliases, urn:demo codes only",
+      "build_edges_grounded": "40/43",
+      "graph": {
+        "entities": 14,
+        "relationships": 15,
+        "entities_grounded_total": 14,
+        "edges_fully_grounded": 15,
+        "multihop_paths_by_row_id": [
+          {
+            "customer": "urn:wwi:sales.customers:1",
+            "escalation": "urn:demo:escalation:ESC-TS-01",
+            "item": "urn:wwi:warehouse.stockitems:4",
+            "supplier": "urn:wwi:purchasing.suppliers:12",
+            "supplier_name": "The Phone Company"
+          },
+          {
+            "customer": "urn:wwi:sales.customers:401",
+            "escalation": "urn:demo:escalation:ESC-WT-01",
+            "item": "urn:wwi:warehouse.stockitems:5",
+            "supplier": "urn:wwi:purchasing.suppliers:12",
+            "supplier_name": "The Phone Company"
+          }
+        ]
+      }
+    },
+    "n0": {
+      "corpus": "names-only",
+      "ontology": "AO (converter v1.1)",
+      "grounding": "none",
+      "graph": {
+        "entities": 19,
+        "relationships": 23,
+        "entities_grounded_total": 0,
+        "edges_fully_grounded": 0,
+        "multihop_paths_by_row_id": []
+      }
+    },
+    "ng": {
+      "corpus": "names-only",
+      "ontology": "AO (converter v1.1)",
+      "grounding": "same grounding list as v3",
+      "graph": {
+        "entities": 13,
+        "relationships": 14,
+        "entities_grounded_total": 13,
+        "edges_fully_grounded": 14,
+        "multihop_paths_by_row_id": [
+          {
+            "customer": "urn:wwi:sales.customers:1",
+            "escalation": "urn:demo:escalation:ESC-TS-01",
+            "item": "urn:wwi:warehouse.stockitems:4",
+            "supplier": "urn:wwi:purchasing.suppliers:12",
+            "supplier_name": "The Phone Company"
+          },
+          {
+            "customer": "urn:wwi:sales.customers:401",
+            "escalation": "urn:demo:escalation:ESC-WT-01",
+            "item": "urn:wwi:warehouse.stockitems:5",
+            "supplier": "urn:wwi:purchasing.suppliers:12",
+            "supplier_name": "The Phone Company"
+          }
+        ]
+      }
+    }
+  },
+  "knowledge_base_settings": {
+    "agent_kb_fix": {
+      "retrievalReasoningEffort": "medium",
+      "retrieveDefaults.maxRuntimeInSeconds": 120,
+      "retrievalInstructions": "graph-aware: per-entity graph questions, CONTAINS on the distinctive word, filter on node id when an id is given (tools/agent_kb.py)"
+    },
+    "root_causes_of_plugin_default_failure": [
+      "Plugin KB mode asks for maxOutputSize 20000 with hydrateDocuments top 10; hydrated graph results overflow and are dropped ('did not fit within the configured retrieval output limits').",
+      "Low reasoning effort plans one GQL with exact full-name equality (IN ['tailspin hq','wingtip hq']); graph names are document surface forms ('Wingtip'), so a branch is missed.",
+      "graphSearch planning timed out at low effort on the alias question (3 of 4 runs)."
+    ],
+    "plugin_default_retrieve_v1": {
+      "plugin-default|alias-resolution|names": {
+        "runs": 2,
+        "pass": 2,
+        "graph_backed_pass": 0
+      },
+      "plugin-default|multi-hop|names": {
+        "runs": 2,
+        "pass": 0,
+        "graph_backed_pass": 0
+      },
+      "plugin-default|false-premise|names": {
+        "runs": 2,
+        "pass": 2,
+        "graph_backed_pass": 0
+      },
+      "plugin-default|multi-hop|ids": {
+        "runs": 2,
+        "pass": 2,
+        "graph_backed_pass": 0
+      }
+    },
+    "agent_kb_retrieve_v3": {
+      "kb-defaults|alias-resolution|names": {
+        "runs": 3,
+        "pass": 3,
+        "graph_backed_pass": 3
+      },
+      "kb-defaults|multi-hop|names": {
+        "runs": 3,
+        "pass": 3,
+        "graph_backed_pass": 3
+      },
+      "kb-defaults|false-premise|names": {
+        "runs": 3,
+        "pass": 3,
+        "graph_backed_pass": 3
+      },
+      "kb-defaults|multi-hop|ids": {
+        "runs": 3,
+        "pass": 3,
+        "graph_backed_pass": 3
+      }
+    },
+    "mcp_single_call_v3": {
+      "plugin_default_kb": {
+        "alias-resolution": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 2
+        },
+        "multi-hop": {
+          "runs": 3,
+          "pass": 0,
+          "graph_backed_pass": 0
+        },
+        "false-premise": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 3
+        }
+      },
+      "agent_kb": {
+        "alias-resolution": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 3
+        },
+        "multi-hop": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 2
+        },
+        "false-premise": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 2
+        }
+      }
+    },
+    "agent_reaches_sql_v3": {
+      "plugin_default_kb": "2/2",
+      "agent_kb": "3/3"
+    }
+  },
+  "grounding_comparison_names_only": {
+    "corpus": "corpus-names: 20 documents that mention entities by name only",
+    "without_grounding": {
+      "graph": {
+        "entities": 19,
+        "relationships": 23,
+        "entities_grounded_total": 0,
+        "edges_fully_grounded": 0
+      },
+      "kb_retrieve": {
+        "kb-defaults|alias-resolution|names": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 3
+        },
+        "kb-defaults|multi-hop|names": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 3
+        },
+        "kb-defaults|false-premise|names": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 3
+        },
+        "kb-defaults|multi-hop|ids": {
+          "runs": 3,
+          "pass": 1,
+          "graph_backed_pass": 1
+        }
+      },
+      "kb_answers_with_correct_row_id": {
+        "kb-defaults|alias-resolution|names": "0/3",
+        "kb-defaults|multi-hop|names": "0/3",
+        "kb-defaults|multi-hop|ids": "0/3"
+      },
+      "agent_reaches_sql_by_row_id": "0/3"
+    },
+    "with_grounding": {
+      "graph": {
+        "entities": 13,
+        "relationships": 14,
+        "entities_grounded_total": 13,
+        "edges_fully_grounded": 14
+      },
+      "kb_retrieve": {
+        "kb-defaults|alias-resolution|names": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 3
+        },
+        "kb-defaults|multi-hop|names": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 3
+        },
+        "kb-defaults|false-premise|names": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 3
+        },
+        "kb-defaults|multi-hop|ids": {
+          "runs": 3,
+          "pass": 3,
+          "graph_backed_pass": 3
+        }
+      },
+      "kb_answers_with_correct_row_id": {
+        "kb-defaults|alias-resolution|names": "2/3",
+        "kb-defaults|multi-hop|names": "1/3",
+        "kb-defaults|multi-hop|ids": "3/3"
+      },
+      "agent_reaches_sql_by_row_id": "3/3"
+    }
+  },
+  "sql_metrics": {
+    "source": "tools/wwi_metrics.py over public WWI CSVs, keyed by urn:wwi ids; our queries, not AO-certified metrics",
+    "supplier_12_on_time": "5/5 received purchase orders on or before ExpectedDeliveryDate (2013 orders; 17.6 days early on average)",
+    "q2_2016_units_issued": {
+      "urn:wwi:warehouse.stockitems:4": 330,
+      "urn:wwi:warehouse.stockitems:5": 276
+    },
+    "independent_check": "Warehouse.StockItems.SupplierID = 12 for items 4, 5 and 7 matches the graph edges",
+    "caveat": "On-time purchase orders are 2013 orders; units issued are Q2 2016. Not evidence of current reliability."
+  },
+  "ontology_comparison": {
+    "status": "not measured",
+    "note": "The Auto Ontology ontology has not been compared against the plugin's default schema.org ontology."
+  },
+  "p0_comparison": {
+    "date": "2026-12-19",
+    "corpus": "corpus-names (20 names-only documents)",
+    "knowledge_base_settings": "medium reasoning effort, 120-second runtime; graph instructions for graph configurations",
+    "questions": "3 document questions x 3 runs; multi-hop by name and by ID x 3 runs; 3 agent runs",
+    "configurations": {
+      "hybrid_no_graph": {
+        "document_questions_pass": "9/9",
+        "multi_hop_pass": "6/6",
+        "graph_backed": "0/12",
+        "correct_row_id_names": "0/6",
+        "agent_reaches_sql": "0/3"
+      },
+      "default_schema_org_ontology_with_grounding": {
+        "document_questions_pass": "9/9",
+        "multi_hop_pass": "4/6",
+        "graph_backed": "8/12",
+        "correct_row_id_names": "3/6",
+        "agent_reaches_sql": "0/3"
+      },
+      "auto_ontology_ontology_no_grounding": {
+        "document_questions_pass": "9/9",
+        "multi_hop_pass": "6/6",
+        "graph_backed": "12/12",
+        "correct_row_id_names": "0/6",
+        "agent_reaches_sql": "0/3"
+      },
+      "auto_ontology_ontology_with_grounding": {
+        "document_questions_pass": "9/9",
+        "multi_hop_pass": "6/6",
+        "graph_backed": "11/12",
+        "correct_row_id_names": "5/6",
+        "agent_reaches_sql": "3/3"
+      }
+    },
+    "not_measured": [],
+    "default_schema_org_notes": {
+      "graph": {
+        "entities": 15,
+        "entities_grounded": 11,
+        "distinct_wwi_rows_grounded": 8,
+        "relationships": 14,
+        "edges_fully_grounded": 8,
+        "entity_types": [
+          "CreativeWork",
+          "Organization",
+          "Place",
+          "Product"
+        ]
+      },
+      "agent": "called supplier_on_time_rate with supplier 12 in 3/3 runs; never called stock_item_activity with items 4 and 5"
+    }
+  },
+  "ontology_effort": {
+    "classes_required": 6,
+    "classes_from_auto_ontology": 4,
+    "relationships_required": 6,
+    "relationships_from_auto_ontology": 2,
+    "extra_classes_from_auto_ontology": [
+      "Order",
+      "Invoice"
+    ],
+    "extra_joins_from_auto_ontology": 6,
+    "manual_alignment": {
+      "database_rows": 10,
+      "aliases": 14,
+      "document_classes": 2,
+      "document_entities": 4,
+      "document_relationships": 4
+    },
+    "measured_corrections": [
+      "key-string aliases",
+      "document entities named by code only"
+    ],
+    "authoring_time": "conversion runs in under a second; writing alignment.json was not timed"
+  },
+  "topic_graph": {
+    "date": "2026-12-19",
+    "corpus": "92 passages: corpus-names (20) plus corpus-inbox (72 synthetic notes, six themes)",
+    "topics": 7,
+    "naming_calls": 7,
+    "topic_shares": {
+      "Tailspin HQ rebate and delivery (escalation slice)": 0.2,
+      "Co-marketing campaigns": 0.14,
+      "Supplier onboarding verification holds": 0.14,
+      "Pricing updates": 0.13,
+      "Damaged shipments and returns": 0.13,
+      "Delivery issues": 0.13,
+      "Duplicate billing and credit notes": 0.13
+    },
+    "vector_top10_6_questions": {
+      "none": {
+        "avg_themes_of_7": 2.67,
+        "escalation_slice_present": "4/6"
+      },
+      "balanced": {
+        "avg_themes_of_7": 6.17,
+        "escalation_slice_present": "6/6"
+      },
+      "diverse_0.5": {
+        "avg_themes_of_7": 6.67,
+        "escalation_slice_present": "6/6"
+      }
+    },
+    "knowledge_base_minimal_effort": "none and diverse returned the same top 10 documents (avg 2.5 of 7 themes)"
+  }
+}

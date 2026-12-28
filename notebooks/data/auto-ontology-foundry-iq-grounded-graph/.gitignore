@@ -1,0 +1,7 @@
+# Generated when you run the notebook and tools.
+ontology/
+grounding/
+wwi-data/
+results/
+# Your Auto Ontology export (see the notebook).
+ossie-export.yaml
